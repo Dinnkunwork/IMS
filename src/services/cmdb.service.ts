@@ -174,13 +174,16 @@ export async function getDashboardSummary() {
   };
 }
 
-export async function globalSearch(query: string) {
+export async function globalSearch(
+  query: string,
+  options?: { includeUnpublishedRunbooks?: boolean; includeVaultMeta?: boolean }
+) {
   const q = query.trim();
   if (q.length < 2) {
-    return { assets: [], vms: [], applications: [], ips: [], sites: [] };
+    return { assets: [], vms: [], applications: [], ips: [], sites: [], runbooks: [], credentials: [] };
   }
 
-  const [assets, vms, applications, ips, sites] = await Promise.all([
+  const [assets, vms, applications, ips, sites, runbooks, credentials] = await Promise.all([
     prisma.asset.findMany({
       where: {
         deletedAt: null,
@@ -248,9 +251,35 @@ export async function globalSearch(query: string) {
       select: { id: true, code: true, name: true, type: true },
       take: 4,
     }),
+    prisma.runbook.findMany({
+      where: {
+        deletedAt: null,
+        ...(options?.includeUnpublishedRunbooks ? {} : { status: "PUBLISHED" }),
+        OR: [
+          { title: { contains: q, mode: "insensitive" } },
+          { slug: { contains: q, mode: "insensitive" } },
+        ],
+      },
+      select: { id: true, title: true, category: true, status: true },
+      take: 6,
+    }),
+    options?.includeVaultMeta
+      ? prisma.credential.findMany({
+          where: {
+            deletedAt: null,
+            OR: [
+              { title: { contains: q, mode: "insensitive" } },
+              { username: { contains: q, mode: "insensitive" } },
+              { targetHostUrl: { contains: q, mode: "insensitive" } },
+            ],
+          },
+          select: { id: true, title: true, type: true, environment: true },
+          take: 5,
+        })
+      : Promise.resolve([]),
   ]);
 
-  return { assets, vms, applications, ips, sites };
+  return { assets, vms, applications, ips, sites, runbooks, credentials };
 }
 
 // ============================================================

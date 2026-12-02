@@ -41,6 +41,8 @@ interface SearchResults {
   applications: Array<{ id: string; code: string; name: string; criticality: string }>;
   ips: Array<{ id: string; ipAddress: string; dnsName: string | null; subnet: { cidr: string } }>;
   sites: Array<{ id: string; code: string; name: string }>;
+  runbooks: Array<{ id: string; title: string; category: string; status: string }>;
+  credentials: Array<{ id: string; title: string; type: string; environment: string }>;
 }
 
 interface NavItem {
@@ -69,8 +71,8 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "Keamanan & Dokumentasi",
     items: [
-      { href: "/vault", label: "Credential Vault", icon: KeyRound, phaseBadge: "P2", roles: [UserRole.SUPER_ADMIN, UserRole.INFRA_ENGINEER, UserRole.AUDITOR] },
-      { href: "/runbooks", label: "Runbook Aplikasi", icon: FileText, phaseBadge: "P2" },
+      { href: "/vault", label: "Credential Vault", icon: KeyRound, roles: [UserRole.SUPER_ADMIN, UserRole.INFRA_ENGINEER, UserRole.AUDITOR] },
+      { href: "/runbooks", label: "Runbook Aplikasi", icon: FileText },
       { href: "/firewalls", label: "Firewall & Parser", icon: Shield, phaseBadge: "P3" },
       { href: "/reports", label: "Report Aset", icon: FileBarChart2, phaseBadge: "P4" },
     ],
@@ -255,7 +257,7 @@ export function AppShell({
             </kbd>
           </button>
           <div className="text-xs text-slate-500 hidden sm:block">
-            Phase 1 — Core CMDB &amp; Structured IPAM
+            Phase 2 — CMDB, IPAM, Credential Vault &amp; Runbooks
           </div>
         </header>
 
@@ -374,11 +376,49 @@ export function AppShell({
                       ))}
                     </div>
                   )}
+                  {results.runbooks?.length > 0 && (
+                    <div>
+                      <div className="px-2 pb-1 text-[11px] font-semibold uppercase text-slate-400">
+                        Runbook Aplikasi
+                      </div>
+                      {results.runbooks.map((rb) => (
+                        <Link
+                          key={rb.id}
+                          href="/runbooks"
+                          onClick={() => setSearchOpen(false)}
+                          className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-slate-100"
+                        >
+                          <span className="font-medium text-slate-900">{rb.title}</span>
+                          <span className="text-xs text-slate-500">{rb.status}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                  {results.credentials?.length > 0 && (
+                    <div>
+                      <div className="px-2 pb-1 text-[11px] font-semibold uppercase text-slate-400">
+                        Credential Vault (Metadata)
+                      </div>
+                      {results.credentials.map((cr) => (
+                        <Link
+                          key={cr.id}
+                          href="/vault"
+                          onClick={() => setSearchOpen(false)}
+                          className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-slate-100"
+                        >
+                          <span className="font-medium text-slate-900">{cr.title}</span>
+                          <span className="font-mono-code text-xs text-slate-500">{cr.type}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
                   {results.assets.length === 0 &&
                     results.vms.length === 0 &&
                     results.ips.length === 0 &&
                     results.applications.length === 0 &&
-                    results.sites.length === 0 && (
+                    results.sites.length === 0 &&
+                    (results.runbooks?.length ?? 0) === 0 &&
+                    (results.credentials?.length ?? 0) === 0 && (
                       <p className="py-6 text-center text-xs text-slate-500">
                         Tidak ada hasil ditemukan untuk &ldquo;{query}&rdquo;.
                       </p>

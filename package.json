@@ -16,7 +16,8 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "vault:rotate-kek": "tsx scripts/rotate-kek.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.800.0",
@@ -29,10 +30,14 @@
     "clsx": "^2.1.1",
     "ipaddr.js": "^2.2.0",
     "lucide-react": "^0.511.0",
+    "mermaid": "^12.4.1",
     "next": "^15.3.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "rehype-sanitize": "^6.0.0",
+    "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.3.0",
     "zod": "^3.24.4"
   },

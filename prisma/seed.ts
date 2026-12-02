@@ -1,7 +1,8 @@
-import { PrismaClient, UserRole } from "@prisma/client";
+import { PrismaClient, RunbookStatus, UserRole } from "@prisma/client";
 import { hash } from "@node-rs/argon2";
 import fs from "node:fs";
 import path from "node:path";
+import { DEFAULT_RUNBOOK_TEMPLATES } from "../src/lib/runbooks/templates";
 
 const prisma = new PrismaClient();
 
@@ -116,10 +117,46 @@ async function seedDefaultSettings() {
   console.log("[seed] Default system settings ensured.");
 }
 
+async function seedRunbookTemplates(adminUserId: string) {
+  let created = 0;
+  for (const tpl of DEFAULT_RUNBOOK_TEMPLATES) {
+    const existing = await prisma.runbook.findFirst({
+      where: { slug: tpl.slug, deletedAt: null },
+      select: { id: true },
+    });
+    if (existing) continue;
+
+    await prisma.runbook.create({
+      data: {
+        slug: tpl.slug,
+        title: tpl.title,
+        category: tpl.category,
+        status: RunbookStatus.PUBLISHED,
+        tags: tpl.tags,
+        contentMarkdown: tpl.contentMarkdown,
+        currentVersion: 1,
+        isTemplate: true,
+        revisions: {
+          create: {
+            version: 1,
+            title: tpl.title,
+            contentMarkdown: tpl.contentMarkdown,
+            changeSummary: "Initial SOP template",
+            authorId: adminUserId,
+          },
+        },
+      },
+    });
+    created++;
+  }
+  console.log(`[seed] Runbook SOP templates ensured (${created} newly created).`);
+}
+
 async function main() {
   await applySqlConstraints();
-  await seedAdminUser();
+  const admin = await seedAdminUser();
   await seedDefaultSettings();
+  await seedRunbookTemplates(admin.id);
   console.log("[seed] IMS seed completed successfully.");
 }
 
