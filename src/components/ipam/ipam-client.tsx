@@ -1,0 +1,700 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Network, Plus, Trash2 } from "lucide-react";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  Input,
+  Modal,
+  Select,
+  StatusBadge,
+} from "@/components/ui/primitives";
+
+export interface VlanRow {
+  id: string;
+  vlanNumber: number;
+  name: string;
+  description: string | null;
+  site: { id: string; code: string; name: string } | null;
+  _count: { subnets: number };
+}
+
+export interface SubnetRow {
+  id: string;
+  cidr: string;
+  ipVersion: number;
+  name: string;
+  gateway: string | null;
+  dnsServers: string | null;
+  dhcpRange: string | null;
+  environment: string;
+  usableHosts: number;
+  allocatedCount: number;
+  availableCount: number;
+  utilizationPct: number;
+  site: { id: string; code: string; name: string } | null;
+  vlan: { id: string; vlanNumber: number; name: string } | null;
+}
+
+interface AllocationDetail {
+  id: string;
+  ipAddress: string;
+  status: string;
+  role: string;
+  interfaceName: string | null;
+  dnsName: string | null;
+  description: string | null;
+  asset: { id: string; assetTag: string; name: string } | null;
+  vm: { id: string; name: string } | null;
+}
+
+interface SubnetDetailResponse extends SubnetRow {
+  cidrInfo: {
+    networkAddress: string;
+    broadcastAddress: string;
+    firstUsable: string;
+    lastUsable: string;
+    prefixLength: number;
+  };
+  allocations: AllocationDetail[];
+}
+
+function generateIpv4Grid(firstUsable: string, usableHosts: number): string[] {
+  if (usableHosts > 256) return [];
+  const parts = firstUsable.split(".").map((n) => Number.parseInt(n, 10));
+  if (parts.length !== 4 || parts.some(Number.isNaN)) return [];
+  const start =
+    ((parts[0] << 24) >>> 0) +
+    ((parts[1] << 16) >>> 0) +
+    ((parts[2] << 8) >>> 0) +
+    parts[3];
+  const ips: string[] = [];
+  for (let i = 0; i < usableHosts; i++) {
+    const v = (start + i) >>> 0;
+    ips.push(`${(v >>> 24) & 255}.${(v >>> 16) & 255}.${(v >>> 8) & 255}.${v & 255}`);
+  }
+  return ips;
+}
+
+export function IpamClient({
+  vlans,
+  subnets,
+  sites,
+  assets,
+  vms,
+  canWrite,
+}: {
+  vlans: VlanRow[];
+  subnets: SubnetRow[];
+  sites: Array<{ id: string; code: string; name: string }>;
+  assets: Array<{ id: string; assetTag: string; name: string }>;
+  vms: Array<{ id: string; name: string }>;
+  canWrite: boolean;
+}) {
+  const router = useRouter();
+  const [tab, setTab] = useState<"subnets" | "vlans">("subnets");
+  const [selectedSubnetId, setSelectedSubnetId] = useState<string>(subnets[0]?.id ?? "");
+  const [subnetDetail, setSubnetDetail] = useState<SubnetDetailResponse | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  const [vlanModalOpen, setVlanModalOpen] = useState(false);
+  const [subnetModalOpen, setSubnetModalOpen] = useState(false);
+  const [ipModalOpen, setIpModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [vlanForm, setVlanForm] = useState({ siteId: "", vlanNumber: "10", name: "", description: "" });
+  const [subnetForm, setSubnetForm] = useState({
+    siteId: "",
+    vlanId: "",
+    cidr: "",
+    name: "",
+    gateway: "",
+    dnsServers: "",
+    dhcpRange: "",
+    environment: "PRODUCTION",
+  });
+  const [ipForm, setIpForm] = useState({
+    subnetId: "",
+    ipAddress: "",
+    status: "USED",
+    role: "PRODUCTION",
+    interfaceName: "",
+    dnsName: "",
+    description: "",
+    ownerType: "none" as "none" | "asset" | "vm",
+    assetId: "",
+    vmId: "",
+  });
+
+  async function fetchSubnetDetail(id: string) {
+    if (!id) {
+      setSubnetDetail(null);
+      return;
+    }
+    setLoadingDetail(true);
+    try {
+      const res = await fetch(`/api/v1/ipam/subnets/${id}`);
+      if (res.ok) {
+        const json = await res.json();
+        setSubnetDetail(json.data);
+      }
+    } finally {
+      setLoadingDetail(false);
+    }
+  }
+
+  useEffect(() => {
+    if (selectedSubnetId) {
+      fetchSubnetDetail(selectedSubnetId);
+    }
+  }, [selectedSubnetId]);
+
+  async function submitVlan(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/ipam/vlans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...vlanForm,
+          siteId: vlanForm.siteId || null,
+          vlanNumber: Number(vlanForm.vlanNumber),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error?.message || "Gagal menambah VLAN.");
+        return;
+      }
+      setVlanModalOpen(false);
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitSubnet(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/ipam/subnets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...subnetForm,
+          siteId: subnetForm.siteId || null,
+          vlanId: subnetForm.vlanId || null,
+          gateway: subnetForm.gateway || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error?.message || "Gagal menambah Subnet.");
+        return;
+      }
+      setSubnetModalOpen(false);
+      setSelectedSubnetId(json.data.id);
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitIp(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/ipam/allocations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subnetId: ipForm.subnetId || selectedSubnetId,
+          ipAddress: ipForm.ipAddress,
+          status: ipForm.status,
+          role: ipForm.role,
+          interfaceName: ipForm.interfaceName || null,
+          dnsName: ipForm.dnsName || null,
+          description: ipForm.description || null,
+          assetId: ipForm.ownerType === "asset" ? ipForm.assetId || null : null,
+          vmId: ipForm.ownerType === "vm" ? ipForm.vmId || null : null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error?.message || "Gagal mengalokasikan IP.");
+        return;
+      }
+      setIpModalOpen(false);
+      await fetchSubnetDetail(selectedSubnetId);
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function releaseIp(id: string) {
+    if (!confirm("Lepaskan alokasi IP ini?")) return;
+    await fetch(`/api/v1/ipam/allocations/${id}`, { method: "DELETE" });
+    await fetchSubnetDetail(selectedSubnetId);
+    router.refresh();
+  }
+
+  function openAllocateModal(prefillIp = "") {
+    setError(null);
+    setIpForm({
+      subnetId: selectedSubnetId,
+      ipAddress: prefillIp,
+      status: "USED",
+      role: "PRODUCTION",
+      interfaceName: "",
+      dnsName: "",
+      description: "",
+      ownerType: "none",
+      assetId: "",
+      vmId: "",
+    });
+    setIpModalOpen(true);
+  }
+
+  const allocByIp = new Map<string, AllocationDetail>();
+  if (subnetDetail) {
+    for (const a of subnetDetail.allocations) {
+      allocByIp.set(a.ipAddress, a);
+    }
+  }
+  const gridIps =
+    subnetDetail && subnetDetail.ipVersion === 4 && subnetDetail.usableHosts <= 254
+      ? generateIpv4Grid(subnetDetail.cidrInfo.firstUsable, subnetDetail.usableHosts)
+      : [];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            IPAM — VLAN, Subnet &amp; Alokasi IP
+          </h1>
+          <p className="text-xs text-slate-500">
+            Kalkulasi CIDR otomatis, anti-overlap subnet, deteksi konflik duplikat, dan multi-IP per aset/VM.
+          </p>
+        </div>
+        {canWrite && (
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={() => { setError(null); setVlanModalOpen(true); }}>
+              <Plus className="h-4 w-4" /> Tambah VLAN
+            </Button>
+            <Button onClick={() => { setError(null); setSubnetModalOpen(true); }}>
+              <Plus className="h-4 w-4" /> Tambah Subnet
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200">
+        <button
+          type="button"
+          onClick={() => setTab("subnets")}
+          className={`border-b-2 px-3 py-2 text-sm font-medium cursor-pointer ${
+            tab === "subnets" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500"
+          }`}
+        >
+          Subnets &amp; IP Grid ({subnets.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("vlans")}
+          className={`border-b-2 px-3 py-2 text-sm font-medium cursor-pointer ${
+            tab === "vlans" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500"
+          }`}
+        >
+          VLANs ({vlans.length})
+        </button>
+      </div>
+
+      {tab === "vlans" ? (
+        vlans.length === 0 ? (
+          <EmptyState
+            title="Belum ada VLAN"
+            description="Tambahkan VLAN untuk mengelompokkan subnet berdasarkan segmentasi jaringan."
+          />
+        ) : (
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">VLAN ID</th>
+                  <th className="px-4 py-3 font-semibold">Nama</th>
+                  <th className="px-4 py-3 font-semibold">Site</th>
+                  <th className="px-4 py-3 font-semibold">Subnet Terkait</th>
+                  <th className="px-4 py-3 font-semibold">Deskripsi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {vlans.map((v) => (
+                  <tr key={v.id}>
+                    <td className="px-4 py-3 font-mono-code font-bold text-slate-900">VLAN {v.vlanNumber}</td>
+                    <td className="px-4 py-3 font-medium text-slate-800">{v.name}</td>
+                    <td className="px-4 py-3 text-slate-600">{v.site ? v.site.code : "Global"}</td>
+                    <td className="px-4 py-3 font-mono-code">{v._count.subnets}</td>
+                    <td className="px-4 py-3 text-slate-500">{v.description || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Subnet List */}
+          <div className="lg:col-span-4 space-y-2.5">
+            {subnets.length === 0 ? (
+              <EmptyState
+                title="Belum ada Subnet"
+                description="Buat Subnet CIDR pertama (mis. 10.10.20.0/24) untuk mulai mengalokasikan IP."
+              />
+            ) : (
+              subnets.map((s) => {
+                const active = s.id === selectedSubnetId;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setSelectedSubnetId(s.id)}
+                    className={`w-full rounded-lg border p-3.5 text-left transition-colors cursor-pointer ${
+                      active
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white hover:border-slate-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-code text-sm font-bold">{s.cidr}</span>
+                      <span className={`font-mono-code text-xs ${active ? "text-slate-300" : "text-slate-600"}`}>
+                        {s.utilizationPct}%
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs font-medium">{s.name}</div>
+                    <div className={`mt-1 text-[11px] ${active ? "text-slate-300" : "text-slate-500"}`}>
+                      {s.vlan ? `VLAN ${s.vlan.vlanNumber}` : "Tanpa VLAN"} • {s.allocatedCount}/{s.usableHosts} IP
+                    </div>
+                    <div className={`mt-2 h-1.5 w-full rounded-full ${active ? "bg-slate-700" : "bg-slate-100"}`}>
+                      <div
+                        className={`h-full rounded-full ${
+                          s.utilizationPct >= 80
+                            ? "bg-red-500"
+                            : active
+                              ? "bg-emerald-400"
+                              : "bg-slate-900"
+                        }`}
+                        style={{ width: `${s.utilizationPct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Subnet Detail + IP Utilization Grid */}
+          <div className="lg:col-span-8 space-y-4">
+            {loadingDetail ? (
+              <Card className="p-8 text-center text-xs text-slate-500">Memuat detail subnet...</Card>
+            ) : !subnetDetail ? (
+              <EmptyState
+                title="Pilih Subnet"
+                description="Pilih salah satu subnet di panel kiri untuk melihat IP Utilization Grid dan daftar alokasi."
+              />
+            ) : (
+              <>
+                <Card className="p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Network className="h-4 w-4 text-slate-600" />
+                        <h2 className="font-mono-code text-base font-bold text-slate-900">
+                          {subnetDetail.cidr}
+                        </h2>
+                        <StatusBadge status={subnetDetail.environment} />
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-600">
+                        {subnetDetail.name} • Range Usable:{" "}
+                        <span className="font-mono-code">
+                          {subnetDetail.cidrInfo.firstUsable} – {subnetDetail.cidrInfo.lastUsable}
+                        </span>
+                        {subnetDetail.gateway ? ` • GW: ${subnetDetail.gateway}` : ""}
+                      </p>
+                    </div>
+                    {canWrite && (
+                      <Button size="sm" onClick={() => openAllocateModal("")}>
+                        <Plus className="h-3.5 w-3.5" /> Alokasikan IP
+                      </Button>
+                    )}
+                  </div>
+
+                  {/* Visual IP Grid (untuk /24 atau lebih kecil) */}
+                  {gridIps.length > 0 && (
+                    <div className="mt-4">
+                      <div className="mb-2 flex items-center justify-between text-[11px] text-slate-500">
+                        <span className="font-semibold text-slate-700">
+                          IP Utilization Grid (Klik slot kosong untuk alokasi cepat)
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-xs bg-sky-600" /> Used</span>
+                          <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-xs bg-amber-400" /> Reserved</span>
+                          <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-xs bg-violet-500" /> DHCP</span>
+                          <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-xs border border-slate-300 bg-white" /> Available</span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-16 gap-1">
+                        {gridIps.map((ip) => {
+                          const alloc = allocByIp.get(ip);
+                          const lastOctet = ip.split(".")[3];
+                          const cls = !alloc
+                            ? "border-slate-200 bg-white text-slate-500 hover:border-slate-900 hover:text-slate-900"
+                            : alloc.status === "RESERVED"
+                              ? "border-amber-500 bg-amber-400 text-slate-950 font-semibold"
+                              : alloc.status === "DHCP"
+                                ? "border-violet-600 bg-violet-500 text-white font-semibold"
+                                : "border-sky-700 bg-sky-600 text-white font-semibold";
+                          return (
+                            <button
+                              key={ip}
+                              type="button"
+                              disabled={!canWrite && !alloc}
+                              onClick={() => {
+                                if (!alloc && canWrite) openAllocateModal(ip);
+                              }}
+                              title={
+                                alloc
+                                  ? `${ip} — ${alloc.status} (${alloc.asset?.name || alloc.vm?.name || alloc.dnsName || alloc.role})`
+                                  : `${ip} — Tersedia (klik untuk alokasi)`
+                              }
+                              className={`h-6 rounded-xs border font-mono-code text-[10px] transition-colors cursor-pointer ${cls}`}
+                            >
+                              .{lastOctet}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </Card>
+
+                {/* Allocations Table */}
+                <Card className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                      <tr>
+                        <th className="px-4 py-2.5 font-semibold">IP Address</th>
+                        <th className="px-4 py-2.5 font-semibold">Status &amp; Role</th>
+                        <th className="px-4 py-2.5 font-semibold">Pemilik (Aset / VM)</th>
+                        <th className="px-4 py-2.5 font-semibold">DNS / Interface</th>
+                        {canWrite && <th className="px-4 py-2.5 text-right font-semibold">Aksi</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {subnetDetail.allocations.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                            Belum ada IP dialokasikan pada subnet ini.
+                          </td>
+                        </tr>
+                      ) : (
+                        subnetDetail.allocations.map((a) => (
+                          <tr key={a.id} className="hover:bg-slate-50/70">
+                            <td className="px-4 py-2.5 font-mono-code font-semibold text-slate-900">
+                              {a.ipAddress}
+                            </td>
+                            <td className="px-4 py-2.5 space-x-1">
+                              <StatusBadge status={a.status} />
+                              <Badge tone="neutral">{a.role}</Badge>
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-700">
+                              {a.asset
+                                ? `${a.asset.assetTag} — ${a.asset.name}`
+                                : a.vm
+                                  ? `VM: ${a.vm.name}`
+                                  : "—"}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono-code text-slate-600">
+                              {[a.dnsName, a.interfaceName].filter(Boolean).join(" • ") || "—"}
+                            </td>
+                            {canWrite && (
+                              <td className="px-4 py-2.5 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => releaseIp(a.id)}
+                                  className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                                  title="Lepaskan IP"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </Card>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal VLAN */}
+      <Modal open={vlanModalOpen} onClose={() => setVlanModalOpen(false)} title="Tambah VLAN">
+        <form onSubmit={submitVlan} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="VLAN ID (1–4094)" required>
+              <Input type="number" min={1} max={4094} required value={vlanForm.vlanNumber} onChange={(e) => setVlanForm({ ...vlanForm, vlanNumber: e.target.value })} />
+            </Field>
+            <Field label="Site">
+              <Select value={vlanForm.siteId} onChange={(e) => setVlanForm({ ...vlanForm, siteId: e.target.value })}>
+                <option value="">Global / Semua Site</option>
+                {sites.map((s) => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}
+              </Select>
+            </Field>
+          </div>
+          <Field label="Nama VLAN" required>
+            <Input required value={vlanForm.name} onChange={(e) => setVlanForm({ ...vlanForm, name: e.target.value })} placeholder="VLAN_PROD_SERVERS" />
+          </Field>
+          <Field label="Deskripsi">
+            <Input value={vlanForm.description} onChange={(e) => setVlanForm({ ...vlanForm, description: e.target.value })} />
+          </Field>
+          {error && <p className="text-xs text-red-600">{error}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setVlanModalOpen(false)}>Batal</Button>
+            <Button type="submit" disabled={saving}>{saving ? "Menyimpan..." : "Simpan VLAN"}</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Subnet */}
+      <Modal open={subnetModalOpen} onClose={() => setSubnetModalOpen(false)} title="Tambah Subnet (CIDR)">
+        <form onSubmit={submitSubnet} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Prefix CIDR" required>
+              <Input required value={subnetForm.cidr} onChange={(e) => setSubnetForm({ ...subnetForm, cidr: e.target.value })} placeholder="10.10.20.0/24" className="font-mono-code" />
+            </Field>
+            <Field label="Environment">
+              <Select value={subnetForm.environment} onChange={(e) => setSubnetForm({ ...subnetForm, environment: e.target.value })}>
+                <option value="PRODUCTION">Production</option>
+                <option value="MANAGEMENT">Management</option>
+                <option value="STAGING">Staging</option>
+                <option value="DEVELOPMENT">Development</option>
+                <option value="DR">DR</option>
+              </Select>
+            </Field>
+          </div>
+          <Field label="Nama Subnet" required>
+            <Input required value={subnetForm.name} onChange={(e) => setSubnetForm({ ...subnetForm, name: e.target.value })} placeholder="Server Production App Tier" />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Site">
+              <Select value={subnetForm.siteId} onChange={(e) => setSubnetForm({ ...subnetForm, siteId: e.target.value })}>
+                <option value="">— Opsional —</option>
+                {sites.map((s) => <option key={s.id} value={s.id}>{s.code}</option>)}
+              </Select>
+            </Field>
+            <Field label="VLAN">
+              <Select value={subnetForm.vlanId} onChange={(e) => setSubnetForm({ ...subnetForm, vlanId: e.target.value })}>
+                <option value="">— Opsional —</option>
+                {vlans.map((v) => <option key={v.id} value={v.id}>VLAN {v.vlanNumber} — {v.name}</option>)}
+              </Select>
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Gateway IP">
+              <Input value={subnetForm.gateway} onChange={(e) => setSubnetForm({ ...subnetForm, gateway: e.target.value })} placeholder="10.10.20.1" className="font-mono-code" />
+            </Field>
+            <Field label="DNS Servers">
+              <Input value={subnetForm.dnsServers} onChange={(e) => setSubnetForm({ ...subnetForm, dnsServers: e.target.value })} placeholder="10.10.1.53, 10.10.1.54" />
+            </Field>
+          </div>
+          {error && <p className="text-xs text-red-600">{error}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setSubnetModalOpen(false)}>Batal</Button>
+            <Button type="submit" disabled={saving}>{saving ? "Menyimpan..." : "Simpan Subnet"}</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Alokasi IP */}
+      <Modal open={ipModalOpen} onClose={() => setIpModalOpen(false)} title="Alokasikan IP Address">
+        <form onSubmit={submitIp} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="IP Address" required>
+              <Input required value={ipForm.ipAddress} onChange={(e) => setIpForm({ ...ipForm, ipAddress: e.target.value })} placeholder="10.10.20.15" className="font-mono-code" />
+            </Field>
+            <Field label="Status">
+              <Select value={ipForm.status} onChange={(e) => setIpForm({ ...ipForm, status: e.target.value })}>
+                <option value="USED">Used</option>
+                <option value="RESERVED">Reserved</option>
+                <option value="DHCP">DHCP</option>
+              </Select>
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Role IP">
+              <Select value={ipForm.role} onChange={(e) => setIpForm({ ...ipForm, role: e.target.value })}>
+                <option value="PRODUCTION">Production</option>
+                <option value="MANAGEMENT_ILO">Management / iLO / iDRAC</option>
+                <option value="CLUSTER">Cluster / Heartbeat</option>
+                <option value="VIP_FLOATING">VIP / Floating IP</option>
+                <option value="WAN">WAN</option>
+                <option value="DMZ">DMZ</option>
+                <option value="OTHER">Lainnya</option>
+              </Select>
+            </Field>
+            <Field label="Interface">
+              <Input value={ipForm.interfaceName} onChange={(e) => setIpForm({ ...ipForm, interfaceName: e.target.value })} placeholder="ens192 / iDRAC / wan1" />
+            </Field>
+          </div>
+          <Field label="Tautkan Pemilik">
+            <Select value={ipForm.ownerType} onChange={(e) => setIpForm({ ...ipForm, ownerType: e.target.value as "none" | "asset" | "vm", assetId: "", vmId: "" })}>
+              <option value="none">Tidak ditautkan (Standalone / Reserved)</option>
+              <option value="vm">VM Server</option>
+              <option value="asset">Aset Fisik (Server / Firewall / Switch)</option>
+            </Select>
+          </Field>
+          {ipForm.ownerType === "vm" && (
+            <Field label="Pilih VM">
+              <Select value={ipForm.vmId} onChange={(e) => setIpForm({ ...ipForm, vmId: e.target.value })}>
+                <option value="">— Pilih VM —</option>
+                {vms.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          {ipForm.ownerType === "asset" && (
+            <Field label="Pilih Aset Fisik">
+              <Select value={ipForm.assetId} onChange={(e) => setIpForm({ ...ipForm, assetId: e.target.value })}>
+                <option value="">— Pilih Aset —</option>
+                {assets.map((a) => <option key={a.id} value={a.id}>{a.assetTag} — {a.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          <Field label="DNS / Hostname">
+            <Input value={ipForm.dnsName} onChange={(e) => setIpForm({ ...ipForm, dnsName: e.target.value })} placeholder="erp-db-01.corp.local" />
+          </Field>
+          {error && <p className="text-xs text-red-600">{error}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setIpModalOpen(false)}>Batal</Button>
+            <Button type="submit" disabled={saving}>{saving ? "Menyimpan..." : "Alokasikan IP"}</Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
