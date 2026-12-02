@@ -23,8 +23,10 @@ const generateReportSchema = z.object({
 
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission("reports:read_basic", req.headers);
-    const items = await listReportHistory();
+    const ctx = await requirePermission("reports:read_basic", req.headers);
+    const items = await listReportHistory({
+      canReadAll: hasPermission(ctx.user.role, "reports:read_all"),
+    });
     return jsonOk(items);
   } catch (err) {
     return handleApiError(err);
@@ -44,7 +46,9 @@ export async function POST(req: NextRequest) {
       throw new ForbiddenError("Role Anda tidak memiliki izin untuk menghasilkan report audit sensitif.");
     }
 
-    const result = await generateAndArchiveReport(body, ctx.actor);
+    const result = await generateAndArchiveReport(body, ctx.actor, {
+      includeUnpublishedRunbooks: hasPermission(ctx.user.role, "runbooks:read_all"),
+    });
     return jsonCreated({
       id: result.history.id,
       title: result.history.title,

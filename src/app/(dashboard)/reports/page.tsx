@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic";
 
 export default async function ReportsPage() {
   const ctx = await requireSession();
+  const canReadSensitive = hasPermission(ctx.user.role, "reports:read_all");
   const [history, sites, runbooks] = await Promise.all([
-    listReportHistory(),
+    listReportHistory({ canReadAll: canReadSensitive }),
     listSites(),
     listRunbooks({ includeUnpublished: hasPermission(ctx.user.role, "runbooks:read_all") }),
   ]);
@@ -24,7 +25,7 @@ export default async function ReportsPage() {
       sites={sites.map((s) => ({ id: s.id, code: s.code, name: s.name }))}
       runbooks={runbooks.map((r) => ({ id: r.id, title: r.title }))}
       canGenerate={hasPermission(ctx.user.role, "reports:generate")}
-      canReadSensitive={hasPermission(ctx.user.role, "reports:read_all")}
+      canReadSensitive={canReadSensitive}
       canImport={hasPermission(ctx.user.role, "imports:execute")}
     />
   );

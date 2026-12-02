@@ -9,9 +9,9 @@ type Params = { params: Promise<{ id: string; ruleId: string }> };
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
     const ctx = await requirePermission("firewall:write", req.headers);
-    const { ruleId } = await params;
+    const { id, ruleId } = await params;
     const body = await parseJsonBody(req, firewallRuleUpdateSchema);
-    const updated = await updateFirewallRule(ruleId, body, ctx.actor);
+    const updated = await updateFirewallRule(id, ruleId, body, ctx.actor);
     return jsonOk(updated);
   } catch (err) {
     return handleApiError(err);
@@ -21,8 +21,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 export async function DELETE(req: NextRequest, { params }: Params) {
   try {
     const ctx = await requirePermission("firewall:write", req.headers);
-    const { ruleId } = await params;
-    await deleteFirewallRule(ruleId, ctx.actor);
+    const { id, ruleId } = await params;
+    await deleteFirewallRule(id, ruleId, ctx.actor);
     return jsonOk({ deleted: true });
   } catch (err) {
     return handleApiError(err);

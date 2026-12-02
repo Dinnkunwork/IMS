@@ -18,7 +18,22 @@ import {
   type ReportDocumentData,
 } from "@/lib/reports/types";
 import { storageService } from "@/lib/storage/minio";
-import { formatDateId, formatDateTimeId, NotFoundError, ValidationError } from "@/lib/utils";
+import {
+  ForbiddenError,
+  formatDateId,
+  formatDateTimeId,
+  NotFoundError,
+  ValidationError,
+} from "@/lib/utils";
+
+export const SENSITIVE_REPORT_TYPES: ReportType[] = [
+  ReportType.FIREWALL_AUDIT,
+  ReportType.EXPIRY_COMPLIANCE,
+];
+
+export function isSensitiveReportType(reportType: ReportType): boolean {
+  return SENSITIVE_REPORT_TYPES.includes(reportType);
+}
 
 export async function getCompanyBranding(): Promise<CompanyBrandingConfig> {
   const setting = await prisma.systemSetting.findUnique({
@@ -52,7 +67,8 @@ function makeDocNumber(): string {
 
 async function buildReportData(
   input: GenerateReportInput,
-  generatedBy: string
+  generatedBy: string,
+  options?: { includeUnpublishedRunbooks?: boolean }
 ): Promise<ReportDocumentData> {
   const branding = await getCompanyBranding();
   const docNumber = makeDocNumber();
@@ -566,7 +582,11 @@ async function buildReportData(
         throw new ValidationError("Pilih Runbook yang ingin diekspor ke PDF.");
       }
       const rb = await prisma.runbook.findFirst({
-        where: { id: input.runbookId, deletedAt: null },
+        where: {
+          id: input.runbookId,
+          deletedAt: null,
+          ...(options?.includeUnpublishedRunbooks ? {} : { status: "PUBLISHED" }),
+        },
         include: {
           links: {
             include: {
@@ -621,11 +641,12 @@ async function buildReportData(
 
 export async function generateAndArchiveReport(
   input: GenerateReportInput,
-  actor: AuditActorContext
+  actor: AuditActorContext,
+  options?: { includeUnpublishedRunbooks?: boolean }
 ) {
   if (!actor.actorId) throw new ValidationError("Actor user ID diperlukan.");
 
-  const data = await buildReportData(input, actor.actorEmail);
+  const data = await buildReportData(input, actor.actorEmail, options);
   const format =
     input.reportType === ReportType.RUNBOOK_EXPORT ? ReportFormat.PDF : input.format;
 
@@ -684,8 +705,10 @@ export async function generateAndArchiveReport(
   return { history, buffer, fileName: `${data.docNumber}.${ext}`, mimeType };
 }
 
-export async function listReportHistory() {
+export async function listReportHistory(options?: { canReadAll?: boolean }) {
+  const canReadAll = options?.canReadAll ?? false;
   return prisma.reportHistory.findMany({
+    where: canReadAll ? {} : { reportType: { notIn: SENSITIVE_REPORT_TYPES } },
     include: {
       generatedBy: { select: { id: true, name: true, email: true } },
     },
@@ -694,9 +717,17 @@ export async function listReportHistory() {
   });
 }
 
-export async function downloadArchivedReport(id: string) {
+export async function downloadArchivedReport(
+  id: string,
+  options?: { canReadAll?: boolean }
+) {
   const rec = await prisma.reportHistory.findUnique({ where: { id } });
   if (!rec) throw new NotFoundError("Arsip Report");
+  if (!options?.canReadAll && isSensitiveReportType(rec.reportType)) {
+    throw new ForbiddenError(
+      "Role Anda tidak memiliki izin untuk mengunduh arsip report audit sensitif."
+    );
+  }
   const buffer = await storageService.getObjectBuffer("reports", rec.objectKey);
   const ext = rec.format === ReportFormat.PDF ? "pdf" : "xlsx";
   const mimeType =

@@ -1,5 +1,6 @@
-import { AssetCategory, AssetStatus, Prisma, VmStatus } from "@prisma/client";
+import { AssetCategory, AssetStatus, Prisma, UserRole, VmStatus } from "@prisma/client";
 import type { z } from "zod";
+import { hasPermission } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/db";
 import { recordAuditLog, type AuditActorContext } from "@/lib/audit";
 import { validateRackPlacement } from "@/lib/ipam/cidr";
@@ -23,9 +24,15 @@ import type {
 // DASHBOARD & GLOBAL SEARCH
 // ============================================================
 
-export async function getDashboardSummary() {
+export async function getDashboardSummary(viewer?: { userId: string; role: UserRole }) {
   const now = new Date();
   const in60Days = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+  const in14Days = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+
+  const canReadAllAudit = viewer ? hasPermission(viewer.role, "audit:read_all") : false;
+  const canReadOwnAudit = viewer ? hasPermission(viewer.role, "audit:read_own") : false;
+  const canReadVaultMeta = viewer ? hasPermission(viewer.role, "vault:read_meta") : false;
+  const canReadAllRunbooks = viewer ? hasPermission(viewer.role, "runbooks:read_all") : false;
 
   const [
     assetCounts,
@@ -37,6 +44,8 @@ export async function getDashboardSummary() {
     subnetStats,
     expiringAssets,
     expiringLicenses,
+    credentialsDueRotation,
+    runbooksDueReview,
     recentLogs,
   ] = await Promise.all([
     prisma.asset.groupBy({
@@ -91,18 +100,42 @@ export async function getDashboardSummary() {
       orderBy: { expiryDate: "asc" },
       take: 10,
     }),
-    prisma.auditLog.findMany({
-      orderBy: { createdAt: "desc" },
-      take: 8,
-      select: {
-        id: true,
-        actorEmail: true,
-        action: true,
-        module: true,
-        entityLabel: true,
-        createdAt: true,
+    canReadVaultMeta
+      ? prisma.credential.findMany({
+          where: {
+            deletedAt: null,
+            OR: [{ nextRotationAt: { lte: in14Days } }, { expiresAt: { lte: in14Days } }],
+          },
+          select: { id: true, title: true, type: true, nextRotationAt: true, expiresAt: true },
+          orderBy: { nextRotationAt: "asc" },
+          take: 10,
+        })
+      : Promise.resolve([]),
+    prisma.runbook.findMany({
+      where: {
+        deletedAt: null,
+        ...(canReadAllRunbooks ? {} : { status: "PUBLISHED" }),
+        OR: [{ status: "NEEDS_REVIEW" }, { nextReviewAt: { lte: in14Days } }],
       },
+      select: { id: true, title: true, status: true, nextReviewAt: true },
+      orderBy: { nextReviewAt: "asc" },
+      take: 10,
     }),
+    canReadAllAudit || (canReadOwnAudit && viewer?.userId)
+      ? prisma.auditLog.findMany({
+          where: canReadAllAudit ? {} : { actorId: viewer!.userId },
+          orderBy: { createdAt: "desc" },
+          take: 8,
+          select: {
+            id: true,
+            actorEmail: true,
+            action: true,
+            module: true,
+            entityLabel: true,
+            createdAt: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   const byCategory: Record<string, number> = {};
@@ -169,8 +202,11 @@ export async function getDashboardSummary() {
       expiringAssets,
       expiringLicenses,
       highUtilSubnets,
+      credentialsDueRotation,
+      runbooksDueReview,
     },
     recentLogs,
+    canViewAuditLogs: canReadAllAudit || canReadOwnAudit,
   };
 }
 
@@ -455,14 +491,27 @@ export async function deleteRack(id: string, actor: AuditActorContext) {
 // ASSETS & PHYSICAL SERVERS
 // ============================================================
 
+export function validateAssetSiteRackConsistency(
+  siteId: string | null | undefined,
+  rackSiteId: string
+): string {
+  if (siteId && siteId !== rackSiteId) {
+    throw new ValidationError(
+      "Rack yang dipilih tidak berada di Site yang sama dengan Aset. Pilih Rack dari Site yang sesuai."
+    );
+  }
+  return siteId || rackSiteId;
+}
+
 async function assertAssetRackValid(
   tx: Prisma.TransactionClient,
   rackId: string | null | undefined,
   uStart: number | null | undefined,
   uHeight: number | null | undefined,
+  siteId?: string | null,
   ignoreAssetId?: string
-) {
-  if (!rackId || uStart == null || uHeight == null) return;
+): Promise<string | null | undefined> {
+  if (!rackId) return siteId;
   const rack = await tx.rack.findUnique({
     where: { id: rackId },
     include: {
@@ -474,16 +523,21 @@ async function assertAssetRackValid(
   });
   if (!rack) throw new NotFoundError("Rack");
 
-  const check = validateRackPlacement({
-    uStart,
-    uHeight,
-    totalUnits: rack.totalUnits,
-    existingAssets: rack.assets,
-    ignoreAssetId,
-  });
-  if (!check.valid) {
-    throw new ConflictError("RACK_SLOT_CONFLICT", check.reason);
+  const resolvedSiteId = validateAssetSiteRackConsistency(siteId, rack.siteId);
+
+  if (uStart != null && uHeight != null) {
+    const check = validateRackPlacement({
+      uStart,
+      uHeight,
+      totalUnits: rack.totalUnits,
+      existingAssets: rack.assets,
+      ignoreAssetId,
+    });
+    if (!check.valid) {
+      throw new ConflictError("RACK_SLOT_CONFLICT", check.reason);
+    }
   }
+  return resolvedSiteId;
 }
 
 export async function listAssets(filters: {
@@ -594,11 +648,18 @@ export async function createAsset(
       }
     }
 
-    await assertAssetRackValid(tx, rest.rackId, rest.uStart, rest.uHeight);
+    const resolvedSiteId = await assertAssetRackValid(
+      tx,
+      rest.rackId,
+      rest.uStart,
+      rest.uHeight,
+      rest.siteId
+    );
 
     const asset = await tx.asset.create({
       data: {
         ...rest,
+        siteId: resolvedSiteId ?? rest.siteId,
         purchasePrice: purchasePrice != null ? new Prisma.Decimal(purchasePrice) : null,
         ...(rest.category === AssetCategory.PHYSICAL_SERVER && physicalServer
           ? { physicalServer: { create: physicalServer } }
@@ -633,15 +694,26 @@ export async function updateAsset(
     const existing = await tx.asset.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundError("Aset");
 
+    const targetSiteId = rest.siteId !== undefined ? rest.siteId : existing.siteId;
     const targetRackId = rest.rackId !== undefined ? rest.rackId : existing.rackId;
     const targetUStart = rest.uStart !== undefined ? rest.uStart : existing.uStart;
     const targetUHeight = rest.uHeight !== undefined ? rest.uHeight : existing.uHeight;
-    await assertAssetRackValid(tx, targetRackId, targetUStart, targetUHeight, id);
+    const resolvedSiteId = await assertAssetRackValid(
+      tx,
+      targetRackId,
+      targetUStart,
+      targetUHeight,
+      targetSiteId,
+      id
+    );
 
     const asset = await tx.asset.update({
       where: { id },
       data: {
         ...rest,
+        ...(resolvedSiteId !== undefined && resolvedSiteId !== existing.siteId
+          ? { siteId: resolvedSiteId }
+          : {}),
         purchasePrice:
           purchasePrice === undefined
             ? undefined

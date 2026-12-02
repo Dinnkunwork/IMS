@@ -9,6 +9,10 @@ import {
   DEFAULT_THRESHOLDS,
   type NotificationConfig,
 } from "@/lib/notifications/alert-evaluator";
+import {
+  encryptSettingSecret,
+  isValidWebhookUrl,
+} from "@/lib/notifications/security";
 import { DEFAULT_BRANDING } from "@/lib/reports/types";
 
 const settingsUpdateSchema = z.object({
@@ -39,7 +43,13 @@ const settingsUpdateSchema = z.object({
     .object({
       webhookEnabled: z.boolean().default(false),
       webhookType: z.enum(["SLACK", "TEAMS", "TELEGRAM", "GENERIC"]).default("TELEGRAM"),
-      webhookUrl: z.string().max(500).default(""),
+      webhookUrl: z
+        .string()
+        .max(500)
+        .default("")
+        .refine((v) => isValidWebhookUrl(v), {
+          message: "Webhook URL harus menggunakan protokol http:// atau https://.",
+        }),
       telegramChatId: z.string().max(100).optional().default(""),
       smtpEnabled: z.boolean().default(false),
       smtpHost: z.string().max(200).default(""),
@@ -136,7 +146,7 @@ export async function PATCH(req: NextRequest) {
           smtpPass:
             !body.notifications.smtpPass || body.notifications.smtpPass === "••••••••"
               ? existingPass
-              : body.notifications.smtpPass,
+              : encryptSettingSecret(body.notifications.smtpPass, "notifications.smtpPass"),
         };
 
         await tx.systemSetting.upsert({

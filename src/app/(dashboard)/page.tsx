@@ -9,6 +9,7 @@ import {
   Server,
   Shield,
 } from "lucide-react";
+import { requireSession } from "@/lib/auth/session";
 import { getDashboardSummary } from "@/services/cmdb.service";
 import { formatDateId, formatDateTimeId } from "@/lib/utils";
 import { Badge, Card } from "@/components/ui/primitives";
@@ -46,8 +47,12 @@ function CapacityBar({
 }
 
 export default async function DashboardPage() {
-  const summary = await getDashboardSummary();
-  const { kpi, capacity, alerts, recentLogs } = summary;
+  const ctx = await requireSession();
+  const summary = await getDashboardSummary({
+    userId: ctx.user.id,
+    role: ctx.user.role,
+  });
+  const { kpi, capacity, alerts, recentLogs, canViewAuditLogs } = summary;
   const ipUtilPct =
     kpi.totalUsableIps > 0
       ? Math.round((kpi.totalAllocatedIps / kpi.totalUsableIps) * 100)
@@ -127,20 +132,22 @@ export default async function DashboardPage() {
 
           {alerts.expiringAssets.length === 0 &&
           alerts.expiringLicenses.length === 0 &&
-          alerts.highUtilSubnets.length === 0 ? (
-            <p className="rounded-md bg-emerald-50 p-4 text-xs text-emerald-700">
-              Tidak ada aset/lisensi mendekati expiry atau subnet dengan utilisasi ≥ 80%.
+          alerts.highUtilSubnets.length === 0 &&
+          alerts.credentialsDueRotation.length === 0 &&
+          alerts.runbooksDueReview.length === 0 ? (
+            <p className="rounded-md bg-emerald-50 p-4 text-xs text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+              Tidak ada aset/lisensi mendekati expiry, kredensial perlu rotasi, runbook perlu review, atau subnet ≥ 80%.
             </p>
           ) : (
             <div className="space-y-2.5 max-h-64 overflow-y-auto">
               {alerts.highUtilSubnets.map((s) => (
                 <div
                   key={s.id}
-                  className="flex items-center justify-between rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs dark:border-amber-800/60 dark:bg-amber-950/30"
                 >
                   <div>
-                    <span className="font-mono-code font-semibold text-amber-900">{s.cidr}</span>
-                    <span className="ml-2 text-amber-800">{s.name}</span>
+                    <span className="font-mono-code font-semibold text-amber-900 dark:text-amber-200">{s.cidr}</span>
+                    <span className="ml-2 text-amber-800 dark:text-amber-300">{s.name}</span>
                   </div>
                   <Badge tone="amber">{s.pct}% terpakai</Badge>
                 </div>
@@ -148,13 +155,13 @@ export default async function DashboardPage() {
               {alerts.expiringAssets.map((a) => (
                 <div
                   key={a.id}
-                  className="flex items-center justify-between rounded-md border border-red-200 bg-red-50/60 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-md border border-red-200 bg-red-50/60 px-3 py-2 text-xs dark:border-red-800/60 dark:bg-red-950/30"
                 >
                   <div>
-                    <span className="font-semibold text-red-900">{a.name}</span>
-                    <span className="ml-2 font-mono-code text-red-700">{a.assetTag}</span>
+                    <span className="font-semibold text-red-900 dark:text-red-200">{a.name}</span>
+                    <span className="ml-2 font-mono-code text-red-700 dark:text-red-300">{a.assetTag}</span>
                   </div>
-                  <span className="text-red-800">
+                  <span className="text-red-800 dark:text-red-300">
                     Garansi/EOL: {formatDateId(a.warrantyExpiry || a.eolDate)}
                   </span>
                 </div>
@@ -162,13 +169,41 @@ export default async function DashboardPage() {
               {alerts.expiringLicenses.map((l) => (
                 <div
                   key={l.id}
-                  className="flex items-center justify-between rounded-md border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-md border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs dark:border-amber-800/60 dark:bg-amber-950/30"
                 >
                   <div>
-                    <span className="font-semibold text-amber-900">{l.name}</span>
-                    <span className="ml-2 text-amber-700">({l.vendor})</span>
+                    <span className="font-semibold text-amber-900 dark:text-amber-200">{l.name}</span>
+                    <span className="ml-2 text-amber-700 dark:text-amber-300">({l.vendor})</span>
                   </div>
-                  <span className="text-amber-900">Exp: {formatDateId(l.expiryDate)}</span>
+                  <span className="text-amber-900 dark:text-amber-200">Exp: {formatDateId(l.expiryDate)}</span>
+                </div>
+              ))}
+              {alerts.credentialsDueRotation.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between rounded-md border border-purple-200 bg-purple-50/60 px-3 py-2 text-xs dark:border-purple-800/60 dark:bg-purple-950/30"
+                >
+                  <div>
+                    <span className="font-semibold text-purple-900 dark:text-purple-200">{c.title}</span>
+                    <span className="ml-2 font-mono-code text-purple-700 dark:text-purple-300">{c.type}</span>
+                  </div>
+                  <span className="text-purple-900 dark:text-purple-200">
+                    Rotasi: {formatDateId(c.nextRotationAt || c.expiresAt)}
+                  </span>
+                </div>
+              ))}
+              {alerts.runbooksDueReview.map((rb) => (
+                <div
+                  key={rb.id}
+                  className="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs dark:border-blue-800/60 dark:bg-blue-950/30"
+                >
+                  <div>
+                    <span className="font-semibold text-blue-900 dark:text-blue-200">{rb.title}</span>
+                    <span className="ml-2 text-blue-700 dark:text-blue-300">({rb.status})</span>
+                  </div>
+                  <span className="text-blue-900 dark:text-blue-200">
+                    Review: {formatDateId(rb.nextReviewAt)}
+                  </span>
                 </div>
               ))}
             </div>
@@ -176,47 +211,58 @@ export default async function DashboardPage() {
         </Card>
       </div>
 
-      {/* Aktivitas Terbaru */}
-      <Card className="p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">Aktivitas Audit Terbaru</h2>
-          <Link href="/audit-logs" className="text-xs font-medium text-slate-700 hover:underline">
-            Lihat Semua →
-          </Link>
-        </div>
-        {recentLogs.length === 0 ? (
-          <p className="text-xs text-slate-500">Belum ada aktivitas tercatat.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-3 font-medium">Waktu</th>
-                  <th className="py-2 pr-3 font-medium">Pengguna</th>
-                  <th className="py-2 pr-3 font-medium">Modul</th>
-                  <th className="py-2 pr-3 font-medium">Aksi</th>
-                  <th className="py-2 font-medium">Target</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {recentLogs.map((log) => (
-                  <tr key={log.id}>
-                    <td className="py-2 pr-3 font-mono-code text-slate-500">
-                      {formatDateTimeId(log.createdAt)}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-700">{log.actorEmail}</td>
-                    <td className="py-2 pr-3">
-                      <Badge tone="neutral">{log.module}</Badge>
-                    </td>
-                    <td className="py-2 pr-3 font-mono-code text-slate-800">{log.action}</td>
-                    <td className="py-2 text-slate-600">{log.entityLabel || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {/* Aktivitas Terbaru (hanya untuk role dengan izin audit) */}
+      {canViewAuditLogs && (
+        <Card className="p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Aktivitas Audit Terbaru
+            </h2>
+            <Link
+              href="/audit-logs"
+              className="text-xs font-medium text-slate-700 hover:underline dark:text-slate-300"
+            >
+              Lihat Semua →
+            </Link>
           </div>
-        )}
-      </Card>
+          {recentLogs.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">Belum ada aktivitas tercatat.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <th className="py-2 pr-3 font-medium">Waktu</th>
+                    <th className="py-2 pr-3 font-medium">Pengguna</th>
+                    <th className="py-2 pr-3 font-medium">Modul</th>
+                    <th className="py-2 pr-3 font-medium">Aksi</th>
+                    <th className="py-2 font-medium">Target</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {recentLogs.map((log) => (
+                    <tr key={log.id}>
+                      <td className="py-2 pr-3 font-mono-code text-slate-500 dark:text-slate-400">
+                        {formatDateTimeId(log.createdAt)}
+                      </td>
+                      <td className="py-2 pr-3 text-slate-700 dark:text-slate-300">{log.actorEmail}</td>
+                      <td className="py-2 pr-3">
+                        <Badge tone="neutral">{log.module}</Badge>
+                      </td>
+                      <td className="py-2 pr-3 font-mono-code text-slate-800 dark:text-slate-200">
+                        {log.action}
+                      </td>
+                      <td className="py-2 text-slate-600 dark:text-slate-400">
+                        {log.entityLabel || "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

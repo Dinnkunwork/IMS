@@ -1,6 +1,7 @@
 import { AlertSeverity } from "@prisma/client";
 import nodemailer from "nodemailer";
 import { prisma } from "@/lib/db";
+import { decryptSettingSecret, isValidWebhookUrl } from "@/lib/notifications/security";
 
 const ADVISORY_LOCK_KEY = 72819401;
 
@@ -46,7 +47,11 @@ export async function getAlertThresholds(): Promise<AlertThresholds> {
 export async function getNotificationConfig(): Promise<NotificationConfig | null> {
   const row = await prisma.systemSetting.findUnique({ where: { key: "notifications" } });
   if (!row || typeof row.value !== "object" || !row.value) return null;
-  return row.value as unknown as NotificationConfig;
+  const raw = row.value as unknown as NotificationConfig;
+  return {
+    ...raw,
+    smtpPass: decryptSettingSecret(raw.smtpPass, "notifications.smtpPass"),
+  };
 }
 
 export async function dispatchNotificationMessage(
@@ -59,30 +64,34 @@ export async function dispatchNotificationMessage(
   let smtpSent = false;
 
   if (cfg.webhookEnabled && cfg.webhookUrl) {
-    try {
-      let payload: Record<string, unknown>;
-      if (cfg.webhookType === "TELEGRAM") {
-        payload = {
-          chat_id: cfg.telegramChatId || "",
-          text: `${subject}\n\n${bodyText}`,
-        };
-      } else {
-        payload = { text: `*${subject}*\n\n${bodyText}` };
-      }
+    if (!isValidWebhookUrl(cfg.webhookUrl)) {
+      errors.push("Webhook URL tidak valid (hanya http:// atau https:// yang diizinkan).");
+    } else {
+      try {
+        let payload: Record<string, unknown>;
+        if (cfg.webhookType === "TELEGRAM") {
+          payload = {
+            chat_id: cfg.telegramChatId || "",
+            text: `${subject}\n\n${bodyText}`,
+          };
+        } else {
+          payload = { text: `*${subject}*\n\n${bodyText}` };
+        }
 
-      const res = await fetch(cfg.webhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) {
-        errors.push(`Webhook HTTP ${res.status}`);
-      } else {
-        webhookSent = true;
+        const res = await fetch(cfg.webhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) {
+          errors.push(`Webhook HTTP ${res.status}`);
+        } else {
+          webhookSent = true;
+        }
+      } catch (e) {
+        errors.push(`Webhook error: ${e instanceof Error ? e.message : "unknown"}`);
       }
-    } catch (e) {
-      errors.push(`Webhook error: ${e instanceof Error ? e.message : "unknown"}`);
     }
   }
 

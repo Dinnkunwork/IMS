@@ -192,6 +192,7 @@ export async function createFirewallRule(
 }
 
 export async function updateFirewallRule(
+  firewallId: string,
   ruleId: string,
   data: z.infer<typeof firewallRuleUpdateSchema>,
   actor: AuditActorContext
@@ -199,7 +200,9 @@ export async function updateFirewallRule(
   const { applicationIds, ...rest } = data;
   return prisma.$transaction(async (tx) => {
     const existing = await tx.firewallRule.findUnique({ where: { id: ruleId } });
-    if (!existing) throw new NotFoundError("Firewall Rule");
+    if (!existing || existing.firewallId !== firewallId) {
+      throw new NotFoundError("Firewall Rule");
+    }
 
     if (applicationIds !== undefined) {
       await tx.firewallRuleAppLink.deleteMany({ where: { firewallRuleId: ruleId } });
@@ -233,10 +236,16 @@ export async function updateFirewallRule(
   });
 }
 
-export async function deleteFirewallRule(ruleId: string, actor: AuditActorContext) {
+export async function deleteFirewallRule(
+  firewallId: string,
+  ruleId: string,
+  actor: AuditActorContext
+) {
   return prisma.$transaction(async (tx) => {
     const existing = await tx.firewallRule.findUnique({ where: { id: ruleId } });
-    if (!existing) throw new NotFoundError("Firewall Rule");
+    if (!existing || existing.firewallId !== firewallId) {
+      throw new NotFoundError("Firewall Rule");
+    }
     await tx.firewallRule.delete({ where: { id: ruleId } });
     await recordAuditLog(
       {
@@ -268,10 +277,16 @@ export async function createFirewallVpn(
   });
 }
 
-export async function deleteFirewallVpn(vpnId: string, actor: AuditActorContext) {
+export async function deleteFirewallVpn(
+  firewallId: string,
+  vpnId: string,
+  actor: AuditActorContext
+) {
   return prisma.$transaction(async (tx) => {
     const existing = await tx.firewallVpnTunnel.findUnique({ where: { id: vpnId } });
-    if (!existing) throw new NotFoundError("VPN Tunnel");
+    if (!existing || existing.firewallId !== firewallId) {
+      throw new NotFoundError("VPN Tunnel");
+    }
     await tx.firewallVpnTunnel.delete({ where: { id: vpnId } });
     await recordAuditLog(
       { actor, action: "FIREWALL_VPN_DELETE", module: "FIREWALL", entityId: vpnId, entityLabel: existing.name },
