@@ -7,12 +7,16 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   Field,
+  FOCUS_RING_CLASS,
   Input,
   Modal,
   Select,
   StatusBadge,
+  Tabs,
+  useToast,
 } from "@/components/ui/primitives";
 
 export interface VlanRow {
@@ -97,10 +101,13 @@ export function IpamClient({
   canWrite: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [tab, setTab] = useState<"subnets" | "vlans">("subnets");
   const [selectedSubnetId, setSelectedSubnetId] = useState<string>(subnets[0]?.id ?? "");
   const [subnetDetail, setSubnetDetail] = useState<SubnetDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [confirmRelease, setConfirmRelease] = useState<{ id: string; ip: string } | null>(null);
+  const [releasing, setReleasing] = useState(false);
 
   const [vlanModalOpen, setVlanModalOpen] = useState(false);
   const [subnetModalOpen, setSubnetModalOpen] = useState(false);
@@ -132,27 +139,35 @@ export function IpamClient({
     vmId: "",
   });
 
-  async function fetchSubnetDetail(id: string) {
+  async function fetchSubnetDetail(id: string, signal?: AbortSignal) {
     if (!id) {
       setSubnetDetail(null);
       return;
     }
     setLoadingDetail(true);
     try {
-      const res = await fetch(`/api/v1/ipam/subnets/${id}`);
+      const res = await fetch(`/api/v1/ipam/subnets/${id}`, { signal });
       if (res.ok) {
         const json = await res.json();
         setSubnetDetail(json.data);
       }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        toast.error("Gagal memuat detail subnet.");
+      }
     } finally {
-      setLoadingDetail(false);
+      if (!signal?.aborted) {
+        setLoadingDetail(false);
+      }
     }
   }
 
   useEffect(() => {
-    if (selectedSubnetId) {
-      fetchSubnetDetail(selectedSubnetId);
-    }
+    if (!selectedSubnetId) return;
+    const controller = new AbortController();
+    fetchSubnetDetail(selectedSubnetId, controller.signal);
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSubnetId]);
 
   async function submitVlan(e: React.FormEvent) {
@@ -242,11 +257,24 @@ export function IpamClient({
     }
   }
 
-  async function releaseIp(id: string) {
-    if (!confirm("Lepaskan alokasi IP ini?")) return;
-    await fetch(`/api/v1/ipam/allocations/${id}`, { method: "DELETE" });
-    await fetchSubnetDetail(selectedSubnetId);
-    router.refresh();
+  async function executeReleaseIp() {
+    if (!confirmRelease) return;
+    setReleasing(true);
+    try {
+      const res = await fetch(`/api/v1/ipam/allocations/${confirmRelease.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        toast.error("Gagal melepaskan alokasi IP.");
+        return;
+      }
+      toast.success(`Alokasi IP ${confirmRelease.ip} berhasil dilepaskan.`);
+      setConfirmRelease(null);
+      await fetchSubnetDetail(selectedSubnetId);
+      router.refresh();
+    } finally {
+      setReleasing(false);
+    }
   }
 
   function openAllocateModal(prefillIp = "") {
@@ -301,26 +329,15 @@ export function IpamClient({
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => setTab("subnets")}
-          className={`border-b-2 px-3 py-2 text-sm font-medium cursor-pointer ${
-            tab === "subnets" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500"
-          }`}
-        >
-          Subnets &amp; IP Grid ({subnets.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("vlans")}
-          className={`border-b-2 px-3 py-2 text-sm font-medium cursor-pointer ${
-            tab === "vlans" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500"
-          }`}
-        >
-          VLANs ({vlans.length})
-        </button>
-      </div>
+      <Tabs
+        ariaLabel="Tab modul IPAM"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "subnets", label: "Subnets & IP Grid", count: subnets.length },
+          { value: "vlans", label: "VLANs", count: vlans.length },
+        ]}
+      />
 
       {tab === "vlans" ? (
         vlans.length === 0 ? (
@@ -455,17 +472,20 @@ export function IpamClient({
                           <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-xs border border-slate-300 bg-white" /> Available</span>
                         </div>
                       </div>
-                      <div className="grid grid-cols-16 gap-1">
+                      <div className="grid grid-cols-4 sm:grid-cols-8 md:grid-cols-12 xl:grid-cols-16 gap-1">
                         {gridIps.map((ip) => {
                           const alloc = allocByIp.get(ip);
                           const lastOctet = ip.split(".")[3];
                           const cls = !alloc
-                            ? "border-slate-200 bg-white text-slate-500 hover:border-slate-900 hover:text-slate-900"
+                            ? "border-slate-200 bg-white text-slate-600 hover:border-slate-900 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-200"
                             : alloc.status === "RESERVED"
                               ? "border-amber-500 bg-amber-400 text-slate-950 font-semibold"
                               : alloc.status === "DHCP"
                                 ? "border-violet-600 bg-violet-500 text-white font-semibold"
                                 : "border-sky-700 bg-sky-600 text-white font-semibold";
+                          const tooltip = alloc
+                            ? `${ip} — ${alloc.status} (${alloc.asset?.name || alloc.vm?.name || alloc.dnsName || alloc.role})`
+                            : `${ip} — Tersedia (klik untuk alokasi)`;
                           return (
                             <button
                               key={ip}
@@ -474,12 +494,9 @@ export function IpamClient({
                               onClick={() => {
                                 if (!alloc && canWrite) openAllocateModal(ip);
                               }}
-                              title={
-                                alloc
-                                  ? `${ip} — ${alloc.status} (${alloc.asset?.name || alloc.vm?.name || alloc.dnsName || alloc.role})`
-                                  : `${ip} — Tersedia (klik untuk alokasi)`
-                              }
-                              className={`h-6 rounded-xs border font-mono-code text-[10px] transition-colors cursor-pointer ${cls}`}
+                              title={tooltip}
+                              aria-label={tooltip}
+                              className={`min-h-7 rounded-xs border font-mono-code text-[10px] transition-colors cursor-pointer ${FOCUS_RING_CLASS} ${cls}`}
                             >
                               .{lastOctet}
                             </button>
@@ -505,39 +522,40 @@ export function IpamClient({
                     <tbody className="divide-y divide-slate-100">
                       {subnetDetail.allocations.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                          <td colSpan={5} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
                             Belum ada IP dialokasikan pada subnet ini.
                           </td>
                         </tr>
                       ) : (
                         subnetDetail.allocations.map((a) => (
-                          <tr key={a.id} className="hover:bg-slate-50/70">
-                            <td className="px-4 py-2.5 font-mono-code font-semibold text-slate-900">
+                          <tr key={a.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                            <td className="px-4 py-2.5 font-mono-code font-semibold text-slate-900 dark:text-slate-100">
                               {a.ipAddress}
                             </td>
                             <td className="px-4 py-2.5 space-x-1">
                               <StatusBadge status={a.status} />
                               <Badge tone="neutral">{a.role}</Badge>
                             </td>
-                            <td className="px-4 py-2.5 text-slate-700">
+                            <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">
                               {a.asset
                                 ? `${a.asset.assetTag} — ${a.asset.name}`
                                 : a.vm
                                   ? `VM: ${a.vm.name}`
                                   : "—"}
                             </td>
-                            <td className="px-4 py-2.5 font-mono-code text-slate-600">
+                            <td className="px-4 py-2.5 font-mono-code text-slate-600 dark:text-slate-400">
                               {[a.dnsName, a.interfaceName].filter(Boolean).join(" • ") || "—"}
                             </td>
                             {canWrite && (
                               <td className="px-4 py-2.5 text-right">
                                 <button
                                   type="button"
-                                  onClick={() => releaseIp(a.id)}
-                                  className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                                  onClick={() => setConfirmRelease({ id: a.id, ip: a.ipAddress })}
+                                  className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
                                   title="Lepaskan IP"
+                                  aria-label={`Lepaskan alokasi IP ${a.ipAddress}`}
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                 </button>
                               </td>
                             )}
@@ -695,6 +713,15 @@ export function IpamClient({
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={Boolean(confirmRelease)}
+        onClose={() => setConfirmRelease(null)}
+        onConfirm={executeReleaseIp}
+        title="Lepaskan Alokasi IP"
+        message={`Yakin ingin melepaskan alokasi IP ${confirmRelease?.ip ?? ""}?`}
+        confirmLabel="Lepaskan IP"
+        loading={releasing}
+      />
     </div>
   );
 }

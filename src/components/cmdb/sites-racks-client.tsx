@@ -3,7 +3,20 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Building2, Plus, Server, Trash2 } from "lucide-react";
-import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, StatusBadge } from "@/components/ui/primitives";
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  FOCUS_RING_CLASS,
+  Input,
+  Modal,
+  Select,
+  StatusBadge,
+  useToast,
+} from "@/components/ui/primitives";
 
 export interface SiteRow {
   id: string;
@@ -142,9 +155,14 @@ export function SitesRacksClient({
   canWrite: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [selectedRackId, setSelectedRackId] = useState<string>(racks[0]?.id ?? "");
   const [siteModalOpen, setSiteModalOpen] = useState(false);
   const [rackModalOpen, setRackModalOpen] = useState(false);
+  const [confirmDeleteSite, setConfirmDeleteSite] = useState<{ id: string; name: string } | null>(
+    null
+  );
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -218,15 +236,22 @@ export function SitesRacksClient({
     }
   }
 
-  async function handleDeleteSite(id: string) {
-    if (!confirm("Hapus Site ini? Pastikan tidak ada Rack di dalamnya.")) return;
-    const res = await fetch(`/api/v1/sites/${id}`, { method: "DELETE" });
-    if (!res.ok) {
-      const json = await res.json();
-      alert(json.error?.message || "Gagal menghapus site.");
-      return;
+  async function executeDeleteSite() {
+    if (!confirmDeleteSite) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/v1/sites/${confirmDeleteSite.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const json = await res.json();
+        toast.error(json.error?.message || "Gagal menghapus site.");
+        return;
+      }
+      toast.success(`Site "${confirmDeleteSite.name}" berhasil dihapus.`);
+      setConfirmDeleteSite(null);
+      router.refresh();
+    } finally {
+      setDeleting(false);
     }
-    router.refresh();
   }
 
   return (
@@ -286,11 +311,12 @@ export function SitesRacksClient({
                   {canWrite && (
                     <button
                       type="button"
-                      onClick={() => handleDeleteSite(site.id)}
-                      className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      onClick={() => setConfirmDeleteSite({ id: site.id, name: site.name })}
+                      className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
                       title="Hapus Site"
+                      aria-label={`Hapus site ${site.code} ${site.name}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -461,6 +487,15 @@ export function SitesRacksClient({
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={Boolean(confirmDeleteSite)}
+        onClose={() => setConfirmDeleteSite(null)}
+        onConfirm={executeDeleteSite}
+        title="Hapus Site"
+        message={`Hapus Site "${confirmDeleteSite?.name ?? ""}"? Pastikan tidak ada Rack di dalamnya.`}
+        confirmLabel="Hapus Site"
+        loading={deleting}
+      />
     </div>
   );
 }

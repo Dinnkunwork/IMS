@@ -19,12 +19,16 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   Field,
+  FOCUS_RING_CLASS,
   Input,
   Modal,
   Select,
   StatusBadge,
+  Tabs,
+  useToast,
 } from "@/components/ui/primitives";
 
 export interface FirewallListRow {
@@ -181,11 +185,18 @@ export function FirewallsClient({
   canDownloadBackup: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [selectedId, setSelectedId] = useState<string>(firewalls[0]?.id ?? "");
   const [detail, setDetail] = useState<FirewallDetailData | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"rules" | "interfaces" | "vpns" | "import" | "backups">("rules");
   const [ruleSearch, setRuleSearch] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<{
+    type: "rule" | "vpn";
+    id: string;
+    label: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Modals
   const [fwModalOpen, setFwModalOpen] = useState(false);
@@ -245,31 +256,39 @@ export function FirewallsClient({
     remotePic: "",
   });
 
-  async function fetchDetail(id: string) {
+  async function fetchDetail(id: string, signal?: AbortSignal) {
     if (!id) {
       setDetail(null);
       return;
     }
     setLoading(true);
     try {
-      const res = await fetch(`/api/v1/firewalls/${id}`);
+      const res = await fetch(`/api/v1/firewalls/${id}`, { signal });
       if (res.ok) {
         const json = await res.json();
         setDetail(json.data);
         setImportVendor(json.data.vendor);
       }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        toast.error("Gagal memuat data firewall.");
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    if (selectedId) {
-      setPreviewData(null);
-      setImportFile(null);
-      setImportMsg(null);
-      fetchDetail(selectedId);
-    }
+    if (!selectedId) return;
+    setPreviewData(null);
+    setImportFile(null);
+    setImportMsg(null);
+    const controller = new AbortController();
+    fetchDetail(selectedId, controller.signal);
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
   const filteredRules = useMemo(() => {
@@ -340,11 +359,30 @@ export function FirewallsClient({
     }
   }
 
-  async function deleteRule(ruleId: string) {
-    if (!detail || !confirm("Hapus firewall rule ini?")) return;
-    await fetch(`/api/v1/firewalls/${detail.id}/rules/${ruleId}`, { method: "DELETE" });
-    await fetchDetail(detail.id);
-    router.refresh();
+  async function executeDelete() {
+    if (!detail || !confirmDelete) return;
+    setDeleting(true);
+    try {
+      const url =
+        confirmDelete.type === "rule"
+          ? `/api/v1/firewalls/${detail.id}/rules/${confirmDelete.id}`
+          : `/api/v1/firewalls/${detail.id}/vpns/${confirmDelete.id}`;
+      const res = await fetch(url, { method: "DELETE" });
+      if (!res.ok) {
+        toast.error(
+          `Gagal menghapus ${confirmDelete.type === "rule" ? "firewall rule" : "VPN tunnel"}.`
+        );
+        return;
+      }
+      toast.success(
+        `${confirmDelete.type === "rule" ? "Rule" : "VPN tunnel"} "${confirmDelete.label}" dihapus.`
+      );
+      setConfirmDelete(null);
+      await fetchDetail(detail.id);
+      router.refresh();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function submitVpn(e: React.FormEvent) {
@@ -369,13 +407,6 @@ export function FirewallsClient({
     } finally {
       setSaving(false);
     }
-  }
-
-  async function deleteVpn(vpnId: string) {
-    if (!detail || !confirm("Hapus VPN tunnel ini?")) return;
-    await fetch(`/api/v1/firewalls/${detail.id}/vpns/${vpnId}`, { method: "DELETE" });
-    await fetchDetail(detail.id);
-    router.refresh();
   }
 
   async function runDryRunPreview() {
@@ -531,38 +562,27 @@ export function FirewallsClient({
               </Card>
 
               {/* Sub-Tabs */}
-              <div className="flex flex-wrap items-center gap-1 border-b border-slate-200">
-                {(
-                  [
-                    ["rules", `Policy / Rules (${detail.rules.length})`],
-                    ["interfaces", `Interfaces (${detail.interfaces.length})`],
-                    ["vpns", `VPN Tunnels (${detail.vpnTunnels.length})`],
-                    ["import", "Import Config Parser"],
-                    ["backups", `Arsip Backup (${detail.configBackups.length})`],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setActiveTab(key)}
-                    className={`border-b-2 px-3 py-2 text-xs font-semibold cursor-pointer ${
-                      activeTab === key
-                        ? "border-slate-900 text-slate-900"
-                        : "border-transparent text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Tabs
+                ariaLabel="Tab detail firewall"
+                value={activeTab}
+                onChange={setActiveTab}
+                items={[
+                  { value: "rules", label: "Policy / Rules", count: detail.rules.length },
+                  { value: "interfaces", label: "Interfaces", count: detail.interfaces.length },
+                  { value: "vpns", label: "VPN Tunnels", count: detail.vpnTunnels.length },
+                  { value: "import", label: "Import Config Parser" },
+                  { value: "backups", label: "Arsip Backup", count: detail.configBackups.length },
+                ]}
+              />
 
               {/* TAB: RULES */}
               {activeTab === "rules" && (
                 <div className="space-y-3">
-                  <div className="w-80">
+                  <div className="w-full sm:w-80">
                     <Input
                       value={ruleSearch}
                       onChange={(e) => setRuleSearch(e.target.value)}
+                      aria-label="Cari firewall rule"
                       placeholder="Cari nama rule, source/dest IP, port, ticket..."
                     />
                   </div>
@@ -581,7 +601,7 @@ export function FirewallsClient({
                       <tbody className="divide-y divide-slate-100">
                         {filteredRules.length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                            <td colSpan={6} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
                               Belum ada rule. Tambah manual atau gunakan tab &ldquo;Import Config Parser&rdquo;.
                             </td>
                           </tr>
@@ -589,36 +609,36 @@ export function FirewallsClient({
                           filteredRules.map((r) => {
                             const risky = isRiskyRule(r);
                             return (
-                              <tr key={r.id} className={risky ? "bg-red-50/50" : "hover:bg-slate-50/60"}>
+                              <tr key={r.id} className={risky ? "bg-red-50/50 dark:bg-red-950/20" : "hover:bg-slate-50/60 dark:hover:bg-slate-800/50"}>
                                 <td className="px-3 py-2.5">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="font-mono-code text-[11px] text-slate-400">
+                                    <span className="font-mono-code text-[11px] text-slate-500 dark:text-slate-400">
                                       {r.externalRuleId || r.sequence}
                                     </span>
-                                    <span className={`font-semibold ${r.isEnabled ? "text-slate-900" : "text-slate-400 line-through"}`}>
+                                    <span className={`font-semibold ${r.isEnabled ? "text-slate-900 dark:text-slate-100" : "text-slate-500 line-through dark:text-slate-400"}`}>
                                       {r.name}
                                     </span>
                                     {risky && (
                                       <span title="Risiko Audit: ANY -> ANY ALLOW">
-                                        <AlertTriangle className="h-3.5 w-3.5 text-red-600" />
+                                        <AlertTriangle className="h-3.5 w-3.5 text-red-600" aria-hidden="true" />
                                       </span>
                                     )}
                                   </div>
-                                  <div className="mt-0.5 text-[10px] text-slate-500">
+                                  <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
                                     {r.chainOrType} {!r.isEnabled && "• DISABLED"}
                                   </div>
                                 </td>
                                 <td className="px-3 py-2.5 font-mono-code text-[11px]">
                                   <div>
-                                    {r.sourceZone && <span className="text-slate-400">[{r.sourceZone}] </span>}
+                                    {r.sourceZone && <span className="text-slate-500 dark:text-slate-400">[{r.sourceZone}] </span>}
                                     {r.sourceAddress}
                                   </div>
-                                  <div className="text-slate-500">
-                                    → {r.destZone && <span className="text-slate-400">[{r.destZone}] </span>}
+                                  <div className="text-slate-600 dark:text-slate-300">
+                                    → {r.destZone && <span className="text-slate-500 dark:text-slate-400">[{r.destZone}] </span>}
                                     {r.destAddress}
                                   </div>
                                 </td>
-                                <td className="px-3 py-2.5 font-mono-code text-[11px] text-slate-800">
+                                <td className="px-3 py-2.5 font-mono-code text-[11px] text-slate-800 dark:text-slate-200">
                                   {r.servicePort}
                                 </td>
                                 <td className="px-3 py-2.5 space-y-1">
@@ -628,16 +648,16 @@ export function FirewallsClient({
                                     </Badge>
                                   </div>
                                   {r.natEnabled && (
-                                    <div className="text-[10px] text-sky-700 font-medium">
+                                    <div className="text-[10px] text-sky-700 dark:text-sky-400 font-medium">
                                       NAT: {r.natDetail || "Enabled"}
                                     </div>
                                   )}
                                 </td>
-                                <td className="px-3 py-2.5 text-[11px] text-slate-600">
+                                <td className="px-3 py-2.5 text-[11px] text-slate-600 dark:text-slate-300">
                                   {r.ticketNumber ? (
                                     <Badge tone="purple">{r.ticketNumber}</Badge>
                                   ) : (
-                                    <span className="text-slate-400">Tanpa ticket</span>
+                                    <span className="text-slate-500 dark:text-slate-400">Tanpa ticket</span>
                                   )}
                                   {r.reviewDueDate && (
                                     <div className="mt-0.5 text-[10px]">
@@ -649,10 +669,14 @@ export function FirewallsClient({
                                   <td className="px-3 py-2.5 text-right">
                                     <button
                                       type="button"
-                                      onClick={() => deleteRule(r.id)}
-                                      className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                                      onClick={() =>
+                                        setConfirmDelete({ type: "rule", id: r.id, label: r.name })
+                                      }
+                                      className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                                      title="Hapus Rule"
+                                      aria-label={`Hapus firewall rule ${r.name}`}
                                     >
-                                      <Trash2 className="h-3.5 w-3.5" />
+                                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                     </button>
                                   </td>
                                 )}
@@ -683,7 +707,7 @@ export function FirewallsClient({
                     <tbody className="divide-y divide-slate-100">
                       {detail.interfaces.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                          <td colSpan={6} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
                             Belum ada interface tercatat. Import file config untuk mengekstrak otomatis.
                           </td>
                         </tr>
@@ -734,7 +758,7 @@ export function FirewallsClient({
                       <tbody className="divide-y divide-slate-100">
                         {detail.vpnTunnels.length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                            <td colSpan={6} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
                               Belum ada VPN Tunnel tercatat.
                             </td>
                           </tr>
@@ -754,10 +778,14 @@ export function FirewallsClient({
                                 <td className="px-4 py-2.5 text-right">
                                   <button
                                     type="button"
-                                    onClick={() => deleteVpn(v.id)}
-                                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                                    onClick={() =>
+                                      setConfirmDelete({ type: "vpn", id: v.id, label: v.name })
+                                    }
+                                    className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                                    title="Hapus VPN Tunnel"
+                                    aria-label={`Hapus VPN tunnel ${v.name}`}
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                   </button>
                                 </td>
                               )}
@@ -903,7 +931,7 @@ export function FirewallsClient({
                                       </Badge>
                                     </td>
                                     <td className="px-3 py-1.5 font-medium text-slate-900">
-                                      <span className="font-mono-code text-slate-400 mr-1.5">
+                                      <span className="font-mono-code text-slate-500 dark:text-slate-400 mr-1.5">
                                         {d.externalRuleId}
                                       </span>
                                       {d.name}
@@ -951,7 +979,7 @@ export function FirewallsClient({
                     <tbody className="divide-y divide-slate-100">
                       {detail.configBackups.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                          <td colSpan={5} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
                             Belum ada arsip backup konfigurasi di MinIO.
                           </td>
                         </tr>
@@ -973,7 +1001,7 @@ export function FirewallsClient({
                             <td className="px-4 py-2.5 font-mono-code">{b.importedRules}</td>
                             <td className="px-4 py-2.5 text-slate-600">
                               <div>{b.uploadedBy.name}</div>
-                              <div className="text-[11px] text-slate-400">{formatDateTimeId(b.createdAt)}</div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">{formatDateTimeId(b.createdAt)}</div>
                             </td>
                             {canDownloadBackup && (
                               <td className="px-4 py-2.5 text-right">
@@ -1148,6 +1176,19 @@ export function FirewallsClient({
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={executeDelete}
+        title={confirmDelete?.type === "rule" ? "Hapus Firewall Rule" : "Hapus VPN Tunnel"}
+        message={
+          confirmDelete?.type === "rule"
+            ? `Yakin ingin menghapus firewall rule "${confirmDelete.label}"?`
+            : `Yakin ingin menghapus VPN tunnel "${confirmDelete?.label ?? ""}"?`
+        }
+        confirmLabel="Hapus"
+        loading={deleting}
+      />
     </div>
   );
 }

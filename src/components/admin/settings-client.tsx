@@ -8,7 +8,7 @@ import { UserRole } from "@prisma/client";
 import { authClient } from "@/lib/auth/client";
 import { getRoleLabel } from "@/lib/auth/rbac";
 import { formatDateTimeId } from "@/lib/utils";
-import { Badge, Button, Card, Field, Input, Modal, Select } from "@/components/ui/primitives";
+import { Badge, Button, Card, Field, Input, Modal, Select, useToast } from "@/components/ui/primitives";
 import { SystemSettingsPanel } from "@/components/admin/system-settings-panel";
 
 export interface AdminUserRow {
@@ -38,6 +38,7 @@ export function SettingsClient({
   canManageUsers: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,9 +129,10 @@ export function SettingsClient({
     });
     if (!res.ok) {
       const json = await res.json();
-      alert(json.error?.message || "Gagal mengubah status pengguna.");
+      toast.error(json.error?.message || "Gagal mengubah status pengguna.");
       return;
     }
+    toast.success(`Status pengguna ${u.name} diperbarui.`);
     router.refresh();
   }
 
@@ -142,9 +144,10 @@ export function SettingsClient({
     });
     if (!res.ok) {
       const json = await res.json();
-      alert(json.error?.message || "Gagal mengubah role.");
+      toast.error(json.error?.message || "Gagal mengubah role.");
       return;
     }
+    toast.success(`Role ${u.name} berhasil diubah.`);
     router.refresh();
   }
 

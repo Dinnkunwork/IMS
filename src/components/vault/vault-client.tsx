@@ -20,13 +20,16 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   Field,
+  FOCUS_RING_CLASS,
   Input,
   Modal,
   Select,
   StatusBadge,
   Textarea,
+  useToast,
 } from "@/components/ui/primitives";
 
 export interface CredentialMetaRow {
@@ -68,6 +71,39 @@ function isPastOrSoon(dateStr: string | null, days = 14): "expired" | "soon" | n
   return null;
 }
 
+const INITIAL_VAULT_FORM = {
+  title: "",
+  type: "USERNAME_PASSWORD",
+  environment: "PRODUCTION",
+  username: "",
+  targetHostUrl: "",
+  notes: "",
+  nextRotationAt: "",
+  expiresAt: "",
+  linkType: "none" as "none" | "asset" | "vm" | "application",
+  linkTargetId: "",
+  // Secret fields by type
+  password: "",
+  secondaryPin: "",
+  privateKey: "",
+  publicKey: "",
+  passphrase: "",
+  token: "",
+  secretKey: "",
+  headerName: "Authorization",
+  snmpVersion: "v2c",
+  community: "",
+  authProtocol: "SHA256",
+  authPassword: "",
+  privProtocol: "AES128",
+  privPassword: "",
+  certificatePem: "",
+  privateKeyPem: "",
+  caChainPem: "",
+  connectionString: "",
+  secretText: "",
+};
+
 export function VaultClient({
   credentials,
   assets,
@@ -84,10 +120,13 @@ export function VaultClient({
   canReveal: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [rotateTarget, setRotateTarget] = useState<CredentialMetaRow | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,38 +139,12 @@ export function VaultClient({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Form state
-  const [form, setForm] = useState({
-    title: "",
-    type: "USERNAME_PASSWORD",
-    environment: "PRODUCTION",
-    username: "",
-    targetHostUrl: "",
-    notes: "",
-    nextRotationAt: "",
-    expiresAt: "",
-    linkType: "none" as "none" | "asset" | "vm" | "application",
-    linkTargetId: "",
-    // Secret fields by type
-    password: "",
-    secondaryPin: "",
-    privateKey: "",
-    publicKey: "",
-    passphrase: "",
-    token: "",
-    secretKey: "",
-    headerName: "Authorization",
-    snmpVersion: "v2c",
-    community: "",
-    authProtocol: "SHA256",
-    authPassword: "",
-    privProtocol: "AES128",
-    privPassword: "",
-    certificatePem: "",
-    privateKeyPem: "",
-    caChainPem: "",
-    connectionString: "",
-    secretText: "",
-  });
+  const [form, setForm] = useState(INITIAL_VAULT_FORM);
+
+  function resetSecretForm() {
+    setForm(INITIAL_VAULT_FORM);
+    setError(null);
+  }
 
   // Countdown auto-hide 30 detik
   useEffect(() => {
@@ -278,6 +291,8 @@ export function VaultClient({
         return;
       }
       setCreateOpen(false);
+      resetSecretForm();
+      toast.success("Kredensial berhasil dienkripsi dan disimpan ke Vault.");
       router.refresh();
     } finally {
       setSaving(false);
@@ -304,16 +319,29 @@ export function VaultClient({
         return;
       }
       setRotateTarget(null);
+      resetSecretForm();
+      toast.success("Secret berhasil dirotasi dengan DEK baru.");
       router.refresh();
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("Hapus kredensial ini (soft delete)? Aktivitas akan tercatat di Audit Log.")) return;
-    await fetch(`/api/v1/vault/${id}`, { method: "DELETE" });
-    router.refresh();
+  async function executeDelete() {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/v1/vault/${confirmDelete.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        toast.error("Gagal menghapus kredensial.");
+        return;
+      }
+      toast.success(`Kredensial "${confirmDelete.title}" telah dihapus.`);
+      setConfirmDelete(null);
+      router.refresh();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   function renderSecretInputs(type: string) {
@@ -425,23 +453,33 @@ export function VaultClient({
             <Badge tone="amber">Mode Auditor — Metadata Saja (Reveal Diblokir)</Badge>
           )}
           {canWrite && (
-            <Button onClick={() => { setError(null); setCreateOpen(true); }}>
-              <Plus className="h-4 w-4" /> Tambah Kredensial
+            <Button
+              onClick={() => {
+                resetSecretForm();
+                setCreateOpen(true);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" /> Tambah Kredensial
             </Button>
           )}
         </div>
       </div>
 
       <div className="flex flex-wrap gap-3">
-        <div className="w-72">
+        <div className="w-full sm:w-72">
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            aria-label="Cari kredensial"
             placeholder="Cari judul, username, target host..."
           />
         </div>
-        <div className="w-52">
-          <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+        <div className="w-full sm:w-52">
+          <Select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            aria-label="Filter tipe kredensial"
+          >
             <option value="">Semua Tipe</option>
             {Object.entries(TYPE_LABELS).map(([k, label]) => (
               <option key={k} value={k}>{label}</option>
@@ -493,7 +531,7 @@ export function VaultClient({
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
                         {c.links.length === 0 ? (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-slate-500 dark:text-slate-400">—</span>
                         ) : (
                           c.links.map((l) => (
                             <Badge key={l.id} tone="blue">
@@ -537,12 +575,13 @@ export function VaultClient({
                               variant="ghost"
                               onClick={() => handleReveal(c, "copy")}
                               title="Copy Secret Pertama (Tercatat di Audit Log)"
+                              aria-label={`Salin secret ${c.title}`}
                             >
-                              <Copy className="h-3.5 w-3.5" />
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                             </Button>
                           </>
                         ) : (
-                          <span className="font-mono-code text-slate-400">••••••••</span>
+                          <span className="font-mono-code text-slate-500 dark:text-slate-400">••••••••</span>
                         )}
                         {canWrite && (
                           <>
@@ -550,20 +589,22 @@ export function VaultClient({
                               size="sm"
                               variant="ghost"
                               onClick={() => {
-                                setError(null);
+                                resetSecretForm();
                                 setRotateTarget(c);
                               }}
                               title="Rotasi / Perbarui Secret"
+                              aria-label={`Rotasi secret ${c.title}`}
                             >
-                              <RefreshCw className="h-3.5 w-3.5" />
+                              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                             </Button>
                             <button
                               type="button"
-                              onClick={() => handleDelete(c.id)}
-                              className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                              onClick={() => setConfirmDelete({ id: c.id, title: c.title })}
+                              className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
                               title="Hapus Kredensial"
+                              aria-label={`Hapus kredensial ${c.title}`}
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
                           </>
                         )}
@@ -755,7 +796,10 @@ export function VaultClient({
       {/* Modal Rotasi Secret */}
       <Modal
         open={Boolean(rotateTarget)}
-        onClose={() => setRotateTarget(null)}
+        onClose={() => {
+          setRotateTarget(null);
+          resetSecretForm();
+        }}
         title={rotateTarget ? `Rotasi Secret — ${rotateTarget.title}` : "Rotasi Secret"}
         description="Akan mengenkripsi ulang payload dengan DEK acak baru dan mencatat CREDENTIAL_ROTATE di Audit Log."
       >
@@ -767,12 +811,31 @@ export function VaultClient({
             </Field>
             {error && <p className="text-xs text-red-600">{error}</p>}
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" onClick={() => setRotateTarget(null)}>Batal</Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setRotateTarget(null);
+                  resetSecretForm();
+                }}
+              >
+                Batal
+              </Button>
               <Button type="submit" disabled={saving}>{saving ? "Merotasi..." : "Simpan Secret Baru"}</Button>
             </div>
           </form>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={executeDelete}
+        title="Hapus Kredensial"
+        message={`Hapus kredensial "${confirmDelete?.title ?? ""}" (soft delete)? Aktivitas akan tercatat secara permanen di Audit Log.`}
+        confirmLabel="Hapus Kredensial"
+        loading={deleting}
+      />
     </div>
   );
 }

@@ -7,12 +7,15 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   Field,
+  FOCUS_RING_CLASS,
   Input,
   Modal,
   Select,
   StatusBadge,
+  useToast,
 } from "@/components/ui/primitives";
 
 export interface AppRow {
@@ -46,7 +49,10 @@ export function ApplicationsClient({
   canWrite: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,10 +105,21 @@ export function ApplicationsClient({
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("Hapus aplikasi ini (soft delete)?")) return;
-    await fetch(`/api/v1/applications/${id}`, { method: "DELETE" });
-    router.refresh();
+  async function executeDelete() {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/v1/applications/${confirmDelete.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        toast.error("Gagal menghapus aplikasi.");
+        return;
+      }
+      toast.success(`Aplikasi "${confirmDelete.name}" berhasil dihapus.`);
+      setConfirmDelete(null);
+      router.refresh();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -141,10 +158,12 @@ export function ApplicationsClient({
                     {canWrite && (
                       <button
                         type="button"
-                        onClick={() => handleDelete(app.id)}
-                        className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        onClick={() => setConfirmDelete({ id: app.id, name: app.name })}
+                        className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                        title="Hapus Aplikasi"
+                        aria-label={`Hapus aplikasi ${app.code} ${app.name}`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -169,7 +188,7 @@ export function ApplicationsClient({
               <div className="mt-4 border-t border-slate-100 pt-2.5 text-xs">
                 <div className="text-[11px] font-medium text-slate-500">Host Terkait:</div>
                 {app.hosts.length === 0 ? (
-                  <span className="text-slate-400">Belum ada host ditautkan</span>
+                  <span className="text-slate-500 dark:text-slate-400">Belum ada host ditautkan</span>
                 ) : (
                   <div className="mt-1 flex flex-wrap gap-1">
                     {app.hosts.map((h) => (
@@ -248,6 +267,15 @@ export function ApplicationsClient({
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={executeDelete}
+        title="Hapus Aplikasi"
+        message={`Hapus aplikasi "${confirmDelete?.name ?? ""}" (soft delete)?`}
+        confirmLabel="Hapus Aplikasi"
+        loading={deleting}
+      />
     </div>
   );
 }

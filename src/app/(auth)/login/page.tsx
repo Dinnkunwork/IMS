@@ -89,7 +89,7 @@ export default function LoginPage() {
           </Button>
         </form>
 
-        <p className="mt-5 text-center text-[11px] text-slate-400">
+        <p className="mt-5 text-center text-[11px] text-slate-500 dark:text-slate-400">
           Akses terbatas untuk tim IT internal. Semua aktivitas tercatat di Immutable Audit Log.
         </p>
       </Card>

@@ -7,12 +7,15 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   Field,
+  FOCUS_RING_CLASS,
   Input,
   Modal,
   Select,
   StatusBadge,
+  useToast,
 } from "@/components/ui/primitives";
 
 export interface VmRow {
@@ -44,8 +47,11 @@ export function VmsClient({
   canWrite: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,10 +111,21 @@ export function VmsClient({
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("Hapus VM ini (soft delete)?")) return;
-    await fetch(`/api/v1/vms/${id}`, { method: "DELETE" });
-    router.refresh();
+  async function executeDelete() {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/v1/vms/${confirmDelete.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        toast.error("Gagal menghapus VM.");
+        return;
+      }
+      toast.success(`VM "${confirmDelete.name}" berhasil dihapus.`);
+      setConfirmDelete(null);
+      router.refresh();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -127,10 +144,11 @@ export function VmsClient({
         )}
       </div>
 
-      <div className="w-80">
+      <div className="w-full sm:w-80">
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          aria-label="Cari VM Server"
           placeholder="Cari nama VM, hostname, OS, host..."
         />
       </div>
@@ -170,23 +188,23 @@ export function VmsClient({
                         <div className="font-mono-code text-[11px] text-slate-500">{v.hostAsset.assetTag}</div>
                       </div>
                     ) : (
-                      <span className="text-slate-400">Belum ditautkan</span>
+                      <span className="text-slate-500 dark:text-slate-400">Belum ditautkan</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-mono-code font-medium text-slate-800">
+                    <div className="font-mono-code font-medium text-slate-800 dark:text-slate-200">
                       {v.vcpu} vCPU • {v.ramGb} GB RAM • {v.diskGb} GB
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       {[v.osName, v.osVersion].filter(Boolean).join(" ") || "—"}
                     </div>
                   </td>
                   <td className="px-4 py-3">
                     {v.ipAllocations.length === 0 ? (
-                      <span className="text-slate-400">—</span>
+                      <span className="text-slate-500 dark:text-slate-400">—</span>
                     ) : (
                       v.ipAllocations.map((ip) => (
-                        <div key={ip.id} className="font-mono-code text-[11px] text-slate-800">
+                        <div key={ip.id} className="font-mono-code text-[11px] text-slate-800 dark:text-slate-200">
                           {ip.ipAddress}
                         </div>
                       ))
@@ -195,7 +213,7 @@ export function VmsClient({
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">
                       {v.applicationHosts.length === 0 ? (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-500 dark:text-slate-400">—</span>
                       ) : (
                         v.applicationHosts.map((ah) => (
                           <Badge key={ah.application.id} tone="purple">{ah.application.code}</Badge>
@@ -211,10 +229,12 @@ export function VmsClient({
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() => handleDelete(v.id)}
-                        className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        onClick={() => setConfirmDelete({ id: v.id, name: v.name })}
+                        className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                        title="Hapus VM"
+                        aria-label={`Hapus VM ${v.name}`}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
                     </td>
                   )}
@@ -248,7 +268,7 @@ export function VmsClient({
               <Input value={form.hypervisorVmId} onChange={(e) => setForm({ ...form, hypervisorVmId: e.target.value })} placeholder="101" />
             </Field>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Field label="vCPU" required>
               <Input type="number" min={1} required value={form.vcpu} onChange={(e) => setForm({ ...form, vcpu: e.target.value })} />
             </Field>
@@ -296,6 +316,15 @@ export function VmsClient({
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={executeDelete}
+        title="Hapus VM Server"
+        message={`Hapus VM "${confirmDelete?.name ?? ""}" (soft delete)?`}
+        confirmLabel="Hapus VM"
+        loading={deleting}
+      />
     </div>
   );
 }

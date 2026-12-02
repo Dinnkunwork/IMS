@@ -8,12 +8,16 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   Field,
+  FOCUS_RING_CLASS,
   Input,
   Modal,
   Select,
   StatusBadge,
+  Tabs,
+  useToast,
 } from "@/components/ui/primitives";
 
 export interface AssetRow {
@@ -69,6 +73,7 @@ export function AssetsClient({
   canWrite: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [tab, setTab] = useState<"assets" | "licenses">("assets");
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -76,6 +81,12 @@ export function AssetsClient({
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{
+    type: "asset" | "license";
+    id: string;
+    label: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [form, setForm] = useState({
     assetTag: "",
@@ -213,16 +224,29 @@ export function AssetsClient({
     }
   }
 
-  async function handleDeleteAsset(id: string) {
-    if (!confirm("Nonaktifkan / hapus aset ini (soft delete)?")) return;
-    await fetch(`/api/v1/assets/${id}`, { method: "DELETE" });
-    router.refresh();
-  }
-
-  async function handleDeleteLicense(id: string) {
-    if (!confirm("Hapus lisensi ini?")) return;
-    await fetch(`/api/v1/licenses/${id}`, { method: "DELETE" });
-    router.refresh();
+  async function executeDelete() {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      const url =
+        confirmDelete.type === "asset"
+          ? `/api/v1/assets/${confirmDelete.id}`
+          : `/api/v1/licenses/${confirmDelete.id}`;
+      const res = await fetch(url, { method: "DELETE" });
+      if (!res.ok) {
+        toast.error(`Gagal menghapus ${confirmDelete.type === "asset" ? "aset" : "lisensi"}.`);
+        return;
+      }
+      toast.success(
+        confirmDelete.type === "asset"
+          ? `Aset ${confirmDelete.label} dinonaktifkan.`
+          : `Lisensi ${confirmDelete.label} dihapus.`
+      );
+      setConfirmDelete(null);
+      router.refresh();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -249,43 +273,33 @@ export function AssetsClient({
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => setTab("assets")}
-          className={`border-b-2 px-3 py-2 text-sm font-medium cursor-pointer ${
-            tab === "assets"
-              ? "border-slate-900 text-slate-900"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          Aset Perangkat ({assets.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("licenses")}
-          className={`border-b-2 px-3 py-2 text-sm font-medium cursor-pointer ${
-            tab === "licenses"
-              ? "border-slate-900 text-slate-900"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          Lisensi Infrastruktur ({licenses.length})
-        </button>
-      </div>
+      <Tabs
+        ariaLabel="Tab aset dan lisensi"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "assets", label: "Aset Perangkat", count: assets.length },
+          { value: "licenses", label: "Lisensi Infrastruktur", count: licenses.length },
+        ]}
+      />
 
       {tab === "assets" ? (
         <>
           <div className="flex flex-wrap gap-3">
-            <div className="w-72">
+            <div className="w-full sm:w-72">
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                aria-label="Cari aset infrastruktur"
                 placeholder="Cari Asset Tag, Nama, Hostname, SN..."
               />
             </div>
-            <div className="w-52">
-              <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+            <div className="w-full sm:w-52">
+              <Select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="Filter kategori aset"
+              >
                 <option value="">Semua Kategori</option>
                 <option value="PHYSICAL_SERVER">Physical Server</option>
                 <option value="FIREWALL">Firewall</option>
@@ -346,24 +360,24 @@ export function AssetsClient({
                       </td>
                       <td className="px-4 py-3">
                         {a.ipAllocations.length === 0 ? (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-slate-500 dark:text-slate-400">—</span>
                         ) : (
                           <div className="space-y-0.5">
                             {a.ipAllocations.map((ip) => (
-                              <div key={ip.id} className="font-mono-code text-[11px] text-slate-800">
-                                {ip.ipAddress} <span className="text-slate-400">({ip.role})</span>
+                              <div key={ip.id} className="font-mono-code text-[11px] text-slate-800 dark:text-slate-200">
+                                {ip.ipAddress} <span className="text-slate-500 dark:text-slate-400">({ip.role})</span>
                               </div>
                             ))}
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
                         {a.physicalServer ? (
                           <div>
                             <div className="font-mono-code text-[11px]">
                               {a.physicalServer.cpuCoresTotal ?? "—"}C / {a.physicalServer.ramTotalGb ?? "—"}GB / {a.physicalServer.storageTotalGb ?? "—"}GB
                             </div>
-                            <div className="text-[11px] text-slate-500">
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
                               {a.physicalServer.hypervisorType || "Baremetal"} • {a._count.hostedVms} VM
                             </div>
                           </div>
@@ -371,20 +385,27 @@ export function AssetsClient({
                           "—"
                         )}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
                         <div>W: {formatDateId(a.warrantyExpiry)}</div>
-                        <div className="text-[11px] text-slate-400">EOL: {formatDateId(a.eolDate)}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">EOL: {formatDateId(a.eolDate)}</div>
                       </td>
                       <td className="px-4 py-3"><StatusBadge status={a.status} /></td>
                       {canWrite && (
                         <td className="px-4 py-3 text-right">
                           <button
                             type="button"
-                            onClick={() => handleDeleteAsset(a.id)}
-                            className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                            onClick={() =>
+                              setConfirmDelete({
+                                type: "asset",
+                                id: a.id,
+                                label: `${a.assetTag} (${a.name})`,
+                              })
+                            }
+                            className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
                             title="Hapus Aset"
+                            aria-label={`Hapus aset ${a.assetTag} ${a.name}`}
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>
                         </td>
                       )}
@@ -430,10 +451,14 @@ export function AssetsClient({
                       <td className="px-4 py-3 text-right">
                         <button
                           type="button"
-                          onClick={() => handleDeleteLicense(l.id)}
-                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                          onClick={() =>
+                            setConfirmDelete({ type: "license", id: l.id, label: l.name })
+                          }
+                          className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                          title="Hapus Lisensi"
+                          aria-label={`Hapus lisensi ${l.name}`}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
                       </td>
                     )}
@@ -472,7 +497,7 @@ export function AssetsClient({
               </Select>
             </Field>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Nama Perangkat" required>
               <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Proxmox Host 01" />
             </Field>
@@ -480,7 +505,7 @@ export function AssetsClient({
               <Input value={form.hostname} onChange={(e) => setForm({ ...form, hostname: e.target.value })} placeholder="pve-node-01.corp.local" />
             </Field>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Field label="Vendor">
               <Input value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })} placeholder="Dell / HPE / Fortinet" />
             </Field>
@@ -492,7 +517,7 @@ export function AssetsClient({
             </Field>
           </div>
 
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <Field label="Site">
               <Select value={form.siteId} onChange={(e) => setForm({ ...form, siteId: e.target.value, rackId: "" })}>
                 <option value="">— Pilih Site —</option>
@@ -538,7 +563,7 @@ export function AssetsClient({
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Field label="Status">
               <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 <option value="ACTIVE">Active</option>
@@ -596,6 +621,19 @@ export function AssetsClient({
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={executeDelete}
+        title={confirmDelete?.type === "asset" ? "Nonaktifkan / Hapus Aset" : "Hapus Lisensi"}
+        message={
+          confirmDelete?.type === "asset"
+            ? `Nonaktifkan / hapus aset ${confirmDelete.label} (soft delete)?`
+            : `Yakin ingin menghapus lisensi "${confirmDelete?.label ?? ""}"?`
+        }
+        confirmLabel="Hapus"
+        loading={deleting}
+      />
     </div>
   );
 }

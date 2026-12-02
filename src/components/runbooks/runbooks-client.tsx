@@ -25,12 +25,15 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   Field,
+  FOCUS_RING_CLASS,
   Input,
   Modal,
   Select,
   Textarea,
+  useToast,
 } from "@/components/ui/primitives";
 import { MarkdownRenderer } from "@/components/runbooks/markdown-renderer";
 
@@ -127,12 +130,20 @@ export function RunbooksClient({
   canWrite: boolean;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string>(runbooks[0]?.id ?? "");
   const [detail, setDetail] = useState<RunbookDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [viewTab, setViewTab] = useState<"view" | "edit" | "history">("view");
   const [compareVersion, setCompareVersion] = useState<number | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: "restore"; version: number }
+    | { type: "delete_runbook"; title: string }
+    | { type: "delete_attachment"; attId: string; fileName: string }
+    | null
+  >(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -159,14 +170,14 @@ export function RunbooksClient({
     linkTargetId: "",
   });
 
-  async function fetchDetail(id: string) {
+  async function fetchDetail(id: string, signal?: AbortSignal) {
     if (!id) {
       setDetail(null);
       return;
     }
     setLoadingDetail(true);
     try {
-      const res = await fetch(`/api/v1/runbooks/${id}`);
+      const res = await fetch(`/api/v1/runbooks/${id}`, { signal });
       if (res.ok) {
         const json = await res.json();
         const d: RunbookDetail = json.data;
@@ -179,13 +190,23 @@ export function RunbooksClient({
         setEditNextReview(d.nextReviewAt ? d.nextReviewAt.slice(0, 10) : "");
         setCompareVersion(d.revisions[1]?.version ?? d.revisions[0]?.version ?? null);
       }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        toast.error("Gagal memuat detail runbook.");
+      }
     } finally {
-      setLoadingDetail(false);
+      if (!signal?.aborted) {
+        setLoadingDetail(false);
+      }
     }
   }
 
   useEffect(() => {
-    if (selectedId) fetchDetail(selectedId);
+    if (!selectedId) return;
+    const controller = new AbortController();
+    fetchDetail(selectedId, controller.signal);
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
   const filteredList = useMemo(() => {
@@ -285,31 +306,52 @@ export function RunbooksClient({
     }
   }
 
-  async function handleRestore(version: number) {
-    if (!detail) return;
-    if (!confirm(`Restore konten Runbook ke versi v${version}? Ini akan membuat revisi baru.`)) return;
-    const res = await fetch(`/api/v1/runbooks/${detail.id}/restore`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ version }),
-    });
-    if (!res.ok) {
-      const json = await res.json();
-      alert(json.error?.message || "Gagal restore revisi.");
-      return;
+  async function executeConfirmedAction() {
+    if (!detail || !confirmAction) return;
+    setConfirmBusy(true);
+    try {
+      if (confirmAction.type === "restore") {
+        const res = await fetch(`/api/v1/runbooks/${detail.id}/restore`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ version: confirmAction.version }),
+        });
+        if (!res.ok) {
+          const json = await res.json();
+          toast.error(json.error?.message || "Gagal restore revisi.");
+          return;
+        }
+        toast.success(`Runbook berhasil di-restore ke versi v${confirmAction.version}.`);
+        setConfirmAction(null);
+        await fetchDetail(detail.id);
+        setViewTab("view");
+        router.refresh();
+      } else if (confirmAction.type === "delete_runbook") {
+        const res = await fetch(`/api/v1/runbooks/${detail.id}`, { method: "DELETE" });
+        if (!res.ok) {
+          toast.error("Gagal menghapus runbook.");
+          return;
+        }
+        toast.success(`Runbook "${confirmAction.title}" berhasil diarsipkan.`);
+        setConfirmAction(null);
+        setDetail(null);
+        setSelectedId("");
+        router.refresh();
+      } else if (confirmAction.type === "delete_attachment") {
+        const res = await fetch(`/api/v1/runbooks/attachments/${confirmAction.attId}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) {
+          toast.error("Gagal menghapus lampiran.");
+          return;
+        }
+        toast.success(`Lampiran "${confirmAction.fileName}" dihapus dari MinIO.`);
+        setConfirmAction(null);
+        await fetchDetail(detail.id);
+      }
+    } finally {
+      setConfirmBusy(false);
     }
-    await fetchDetail(detail.id);
-    setViewTab("view");
-    router.refresh();
-  }
-
-  async function handleDeleteRunbook() {
-    if (!detail) return;
-    if (!confirm(`Arsipkan & hapus Runbook "${detail.title}"?`)) return;
-    await fetch(`/api/v1/runbooks/${detail.id}`, { method: "DELETE" });
-    setDetail(null);
-    setSelectedId("");
-    router.refresh();
   }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -327,24 +369,18 @@ export function RunbooksClient({
       });
       const json = await res.json();
       if (!res.ok) {
-        alert(json.error?.message || "Gagal upload lampiran.");
+        toast.error(json.error?.message || "Gagal upload lampiran.");
         return;
       }
       if (file.type.startsWith("image/")) {
         setEditContent((prev) => `${prev}\n\n![${file.name}](/api/v1/runbooks/attachments/${json.data.id})\n`);
       }
+      toast.success(`Lampiran "${file.name}" berhasil diunggah.`);
       await fetchDetail(detail.id);
     } finally {
       setUploading(false);
       e.target.value = "";
     }
-  }
-
-  async function handleDeleteAttachment(attId: string) {
-    if (!detail) return;
-    if (!confirm("Hapus lampiran ini dari MinIO?")) return;
-    await fetch(`/api/v1/runbooks/attachments/${attId}`, { method: "DELETE" });
-    await fetchDetail(detail.id);
   }
 
   const compareRev = detail?.revisions.find((r) => r.version === compareVersion) ?? null;
@@ -466,8 +502,16 @@ export function RunbooksClient({
                     <Printer className="h-3.5 w-3.5" /> Print
                   </Button>
                   {canWrite && (
-                    <Button size="sm" variant="ghost" onClick={handleDeleteRunbook} title="Hapus Runbook">
-                      <Trash2 className="h-3.5 w-3.5 text-red-600" />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setConfirmAction({ type: "delete_runbook", title: detail.title })
+                      }
+                      title="Hapus Runbook"
+                      aria-label={`Hapus runbook ${detail.title}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-red-600" aria-hidden="true" />
                     </Button>
                   )}
                 </div>
@@ -501,7 +545,7 @@ export function RunbooksClient({
                   <Field label="Judul Runbook" required>
                     <Input required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
                   </Field>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <Field label="Kategori">
                       <Select value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
                         {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
@@ -578,10 +622,12 @@ export function RunbooksClient({
                             <Button
                               size="sm"
                               variant="ghost"
-                              onClick={() => handleRestore(rev.version)}
+                              onClick={() =>
+                                setConfirmAction({ type: "restore", version: rev.version })
+                              }
                               title="Restore versi ini"
                             >
-                              <RotateCcw className="h-3.5 w-3.5" /> Restore
+                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Restore
                             </Button>
                           )}
                         </div>
@@ -628,7 +674,7 @@ export function RunbooksClient({
                   <FileText className="h-3.5 w-3.5" /> Relasi CMDB
                 </h3>
                 {detail.links.length === 0 ? (
-                  <p className="text-xs text-slate-400">Belum ditautkan ke aset/VM/aplikasi.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Belum ditautkan ke aset/VM/aplikasi.</p>
                 ) : (
                   <div className="space-y-1.5">
                     {detail.links.map((l) => (
@@ -652,7 +698,7 @@ export function RunbooksClient({
                   </Link>
                 </div>
                 {detail.relatedCredentials.length === 0 ? (
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Tidak ada kredensial tertaut (atau disembunyikan sesuai RBAC).
                   </p>
                 ) : (
@@ -687,7 +733,7 @@ export function RunbooksClient({
                   )}
                 </div>
                 {detail.attachments.length === 0 ? (
-                  <p className="text-xs text-slate-400">Belum ada file lampiran atau gambar.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Belum ada file lampiran atau gambar.</p>
                 ) : (
                   <div className="space-y-1.5">
                     {detail.attachments.map((att) => (
@@ -704,10 +750,18 @@ export function RunbooksClient({
                         {canWrite && (
                           <button
                             type="button"
-                            onClick={() => handleDeleteAttachment(att.id)}
-                            className="ml-2 text-slate-400 hover:text-red-600 cursor-pointer"
+                            onClick={() =>
+                              setConfirmAction({
+                                type: "delete_attachment",
+                                attId: att.id,
+                                fileName: att.fileName,
+                              })
+                            }
+                            className={`ml-2 rounded p-1 text-slate-500 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                            title="Hapus Lampiran"
+                            aria-label={`Hapus lampiran ${att.fileName}`}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         )}
                       </div>
@@ -812,6 +866,29 @@ export function RunbooksClient({
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={executeConfirmedAction}
+        title={
+          confirmAction?.type === "restore"
+            ? `Restore ke Versi v${confirmAction.version}`
+            : confirmAction?.type === "delete_runbook"
+              ? "Arsipkan & Hapus Runbook"
+              : "Hapus Lampiran MinIO"
+        }
+        message={
+          confirmAction?.type === "restore"
+            ? `Restore konten Runbook ke versi v${confirmAction.version}? Ini akan membuat revisi baru.`
+            : confirmAction?.type === "delete_runbook"
+              ? `Arsipkan & hapus Runbook "${confirmAction.title}"?`
+              : `Hapus lampiran "${confirmAction?.type === "delete_attachment" ? confirmAction.fileName : ""}" dari MinIO?`
+        }
+        confirmLabel={confirmAction?.type === "restore" ? "Restore" : "Hapus"}
+        variant={confirmAction?.type === "restore" ? "primary" : "danger"}
+        loading={confirmBusy}
+      />
     </div>
   );
 }

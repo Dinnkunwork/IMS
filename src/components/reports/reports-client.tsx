@@ -19,6 +19,8 @@ import {
   Field,
   Input,
   Select,
+  Tabs,
+  type TabItem,
 } from "@/components/ui/primitives";
 
 export interface ReportHistoryRow {
@@ -210,37 +212,18 @@ export function ReportsClient({
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => setTab("generate")}
-          className={`border-b-2 px-3 py-2 text-sm font-medium cursor-pointer ${
-            tab === "generate" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500"
-          }`}
-        >
-          Generator Report
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("history")}
-          className={`border-b-2 px-3 py-2 text-sm font-medium cursor-pointer ${
-            tab === "history" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500"
-          }`}
-        >
-          Arsip Report ({history.length})
-        </button>
-        {canImport && (
-          <button
-            type="button"
-            onClick={() => setTab("import")}
-            className={`border-b-2 px-3 py-2 text-sm font-medium cursor-pointer ${
-              tab === "import" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500"
-            }`}
-          >
-            Bulk Import (Excel / CSV)
-          </button>
-        )}
-      </div>
+      <Tabs
+        ariaLabel="Tab dokumen report dan bulk import"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "generate", label: "Generator Report" },
+          { value: "history", label: "Arsip Report", count: history.length },
+          ...(canImport
+            ? [{ value: "import" as const, label: "Bulk Import (Excel / CSV)" }]
+            : []),
+        ] satisfies TabItem<"generate" | "history" | "import">[]}
+      />
 
       {/* TAB 1: GENERATOR */}
       {tab === "generate" && (
@@ -393,7 +376,7 @@ export function ReportsClient({
                     </td>
                     <td className="px-4 py-3 text-slate-600">
                       <div>{h.generatedBy.name}</div>
-                      <div className="text-[11px] text-slate-400">{formatDateTimeId(h.createdAt)}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">{formatDateTimeId(h.createdAt)}</div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <a

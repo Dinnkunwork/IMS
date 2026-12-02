@@ -52,7 +52,7 @@ export default async function AuditLogsPage() {
           <tbody className="divide-y divide-slate-100">
             {items.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={6} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
                   Belum ada catatan audit.
                 </td>
               </tr>
@@ -64,7 +64,7 @@ export default async function AuditLogsPage() {
                   </td>
                   <td className="px-4 py-2.5">
                     <div className="font-medium text-slate-900">{log.actorEmail}</div>
-                    <div className="text-[11px] text-slate-400">{log.actorRole}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">{log.actorRole}</div>
                   </td>
                   <td className="px-4 py-2.5">
                     <Badge tone="neutral">{log.module}</Badge>
