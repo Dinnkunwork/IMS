@@ -51,6 +51,12 @@ async function seedAdminUser() {
     return existing;
   }
 
+  if (password.length < 12) {
+    throw new Error(
+      `IMS_SEED_ADMIN_PASSWORD harus minimal 12 karakter (saat ini ${password.length} karakter). Perbarui .env lalu jalankan ulang.`
+    );
+  }
+
   const passwordHash = await hash(password, {
     memoryCost: 65536,
     timeCost: 3,

@@ -15,9 +15,16 @@ const nextConfig: NextConfig = {
   serverExternalPackages: [
     "@node-rs/argon2",
     "@react-pdf/renderer",
+    "pdfkit",
     "node-cron",
     "nodemailer",
   ],
+  outputFileTracingIncludes: {
+    "/**": [
+      "./node_modules/pdfkit/js/standard-fonts/**/*",
+      "./node_modules/pdfkit/js/data/**/*",
+    ],
+  },
   async headers() {
     return [
       {

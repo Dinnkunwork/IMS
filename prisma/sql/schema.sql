@@ -124,6 +124,9 @@ CREATE TABLE "TwoFactor" (
     "userId" TEXT NOT NULL,
     "secret" TEXT NOT NULL,
     "backupCodes" TEXT NOT NULL,
+    "verified" BOOLEAN DEFAULT true,
+    "failedVerificationCount" INTEGER DEFAULT 0,
+    "lockedUntil" TIMESTAMP(3),
 
     CONSTRAINT "TwoFactor_pkey" PRIMARY KEY ("id")
 );
@@ -627,6 +630,9 @@ CREATE INDEX "Verification_identifier_idx" ON "Verification"("identifier");
 
 -- CreateIndex
 CREATE INDEX "TwoFactor_userId_idx" ON "TwoFactor"("userId");
+
+-- CreateIndex
+CREATE INDEX "TwoFactor_secret_idx" ON "TwoFactor"("secret");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Site_code_key" ON "Site"("code");
