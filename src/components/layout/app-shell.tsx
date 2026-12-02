@@ -74,7 +74,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { href: "/vault", label: "Credential Vault", icon: KeyRound, roles: [UserRole.SUPER_ADMIN, UserRole.INFRA_ENGINEER, UserRole.AUDITOR] },
       { href: "/runbooks", label: "Runbook Aplikasi", icon: FileText },
       { href: "/firewalls", label: "Firewall & Parser", icon: Shield },
-      { href: "/reports", label: "Report Aset", icon: FileBarChart2, phaseBadge: "P4" },
+      { href: "/reports", label: "Report Aset", icon: FileBarChart2 },
     ],
   },
   {
@@ -257,7 +257,7 @@ export function AppShell({
             </kbd>
           </button>
           <div className="text-xs text-slate-500 hidden sm:block">
-            Phase 3 — CMDB, IPAM, Vault, Runbooks &amp; Firewall Parsers
+            IMS Production Console — CMDB, IPAM, Vault, Runbooks, Firewall &amp; Reports
           </div>
         </header>
 

@@ -9,6 +9,7 @@ import { authClient } from "@/lib/auth/client";
 import { getRoleLabel } from "@/lib/auth/rbac";
 import { formatDateTimeId } from "@/lib/utils";
 import { Badge, Button, Card, Field, Input, Modal, Select } from "@/components/ui/primitives";
+import { SystemSettingsPanel } from "@/components/admin/system-settings-panel";
 
 export interface AdminUserRow {
   id: string;
@@ -243,6 +244,9 @@ export function SettingsClient({
           <p className="text-xs font-medium text-slate-700">{totpMsg}</p>
         )}
       </Card>
+
+      {/* System Settings: Company Branding & Alerts (Super Admin only) */}
+      {canManageUsers && <SystemSettingsPanel />}
 
       {/* User Management (Super Admin only) */}
       {canManageUsers && (

@@ -12,7 +12,12 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  serverExternalPackages: ["@node-rs/argon2"],
+  serverExternalPackages: [
+    "@node-rs/argon2",
+    "@react-pdf/renderer",
+    "node-cron",
+    "nodemailer",
+  ],
   async headers() {
     return [
       {

@@ -22,3 +22,4 @@
 4. **[04-security-vault.md](docs/04-security-vault.md)** — Desain keamanan, Envelope Encryption (`AES-256-GCM`), Better Auth + 2FA TOTP, matriks RBAC granular, Immutable Audit Log, dan hardening checklist.
 5. **[05-firewall-parsers-and-reporting.md](docs/05-firewall-parsers-and-reporting.md)** — Spesifikasi pluggable parser **FortiGate**, **MikroTik**, dan **WatchGuard Firebox**, engine report `@react-pdf/renderer` + `ExcelJS`, serta Bulk Import.
 6. **[06-roadmap.md](docs/06-roadmap.md)** — Roadmap 4 Fase implementasi & workflow engineering berbasis MCP (`codebase-memory-mcp`).
+7. **[07-operations-deployment.md](docs/07-operations-deployment.md)** — Panduan deployment Docker Compose, Reverse Proxy HTTPS, Backup/Restore, KEK Rotation, dan Security Hardening Checklist.
