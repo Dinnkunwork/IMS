@@ -2,14 +2,14 @@
 set -euo pipefail
 
 # ==============================================================================
-# IMS Backup Script (PostgreSQL + MinIO)
+# IMS Backup Script (PostgreSQL + MinIO Volume)
 # Catatan: IMS_MASTER_KEY TIDAK dibackup di sini — simpan terpisah di brankas!
 # ==============================================================================
 
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 TARGET_DIR="${BACKUP_DIR}/${TIMESTAMP}"
-mkdir -p "${TARGET_DIR}/minio"
+mkdir -p "${TARGET_DIR}"
 
 echo "[1/2] Dumping PostgreSQL..."
 docker exec ims-postgres pg_dump \
@@ -18,12 +18,11 @@ docker exec ims-postgres pg_dump \
   --format=custom \
   > "${TARGET_DIR}/ims_postgres.dump"
 
-echo "[2/2] Mirroring MinIO buckets..."
-docker run --rm --network ims_ims-net \
-  -v "$(realpath "${TARGET_DIR}/minio"):/backup" \
-  -e MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:-ims_minio_admin}" \
-  -e MINIO_SECRET_KEY="${MINIO_SECRET_KEY:-ims_minio_change_me}" \
-  minio/mc:RELEASE.2025-04-16T18-13-26Z \
-  sh -c 'mc alias set ims http://ims-minio:9000 "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" && mc mirror --overwrite ims /backup'
+echo "[2/2] Archiving MinIO data volume..."
+docker run --rm \
+  -v ims_ims_minio_data:/data:ro \
+  -v "$(realpath "${TARGET_DIR}"):/backup" \
+  alpine:3.21 \
+  tar -czf /backup/ims_minio_data.tar.gz -C /data .
 
 echo "Backup selesai: ${TARGET_DIR}"

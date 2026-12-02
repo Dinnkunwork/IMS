@@ -3,6 +3,7 @@ import { hash } from "@node-rs/argon2";
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_RUNBOOK_TEMPLATES } from "../src/lib/runbooks/templates";
+import { storageService } from "../src/lib/storage/minio";
 
 const prisma = new PrismaClient();
 
@@ -157,6 +158,15 @@ async function main() {
   const admin = await seedAdminUser();
   await seedDefaultSettings();
   await seedRunbookTemplates(admin.id);
+  try {
+    await storageService.ensureBuckets();
+    console.log("[seed] MinIO private buckets ensured.");
+  } catch (err) {
+    console.warn(
+      "[seed] MinIO bucket init skipped (akan dibuat otomatis saat upload pertama):",
+      err instanceof Error ? err.message : err
+    );
+  }
   console.log("[seed] IMS seed completed successfully.");
 }
 

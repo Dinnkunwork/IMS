@@ -52,6 +52,7 @@ function createS3Client(): S3Client {
 
 class MinioStorageService implements StorageService {
   private client: S3Client | null = null;
+  private verifiedBuckets = new Set<string>();
 
   private getClient(): S3Client {
     if (!this.client) {
@@ -64,6 +65,17 @@ class MinioStorageService implements StorageService {
     return BUCKET_ENV_MAP[category]();
   }
 
+  private async ensureSingleBucket(bucket: string): Promise<void> {
+    if (this.verifiedBuckets.has(bucket)) return;
+    const client = this.getClient();
+    try {
+      await client.send(new HeadBucketCommand({ Bucket: bucket }));
+    } catch {
+      await client.send(new CreateBucketCommand({ Bucket: bucket }));
+    }
+    this.verifiedBuckets.add(bucket);
+  }
+
   async putObject(params: {
     category: BucketCategory;
     objectKey: string;
@@ -71,6 +83,7 @@ class MinioStorageService implements StorageService {
     contentType: string;
   }): Promise<StoredObjectResult> {
     const bucket = this.resolveBucket(params.category);
+    await this.ensureSingleBucket(bucket);
     const sha256Checksum = crypto.createHash("sha256").update(params.body).digest("hex");
 
     await this.getClient().send(

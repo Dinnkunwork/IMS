@@ -35,7 +35,7 @@ docker compose -f docker/docker-compose.yml --env-file .env up -d --build
 
 # 5. Terapkan schema database, SQL constraints (pg_trgm, CHECK, partial unique), dan seed Super Admin
 docker exec ims-app npx prisma db push
-docker exec ims-app npm run db:seed
+docker exec ims-app node prisma/seed.cjs
 
 # 6. Verifikasi health check
 curl -s http://localhost:3000/api/health

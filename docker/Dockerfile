@@ -16,6 +16,9 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npx prisma generate
 RUN npm run build
+RUN npx esbuild prisma/seed.ts --bundle --platform=node --outfile=prisma/seed.cjs \
+    --external:@prisma/client --external:@node-rs/argon2 \
+    --external:@aws-sdk/client-s3 --external:@aws-sdk/s3-request-presigner
 
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
