@@ -33,18 +33,17 @@ ENV HOSTNAME="0.0.0.0"
 RUN groupadd --system --gid 1001 nodejs \
  && useradd --system --uid 1001 --gid nodejs nextjs
 
+# Install Prisma CLI secara terisolasi agar seluruh transitive deps (effect, @prisma/config, WASM) lengkap
+RUN npm install --prefix /opt/prisma-cli --no-save prisma@6.19.3 \
+ && ln -sf /opt/prisma-cli/node_modules/.bin/prisma /usr/local/bin/prisma
+
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/rotate-kek.cjs ./scripts/rotate-kek.cjs
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@prisma ./node_modules/@prisma
-COPY --from=builder --chown=nextjs:nodejs /app/node_modules/prisma ./node_modules/prisma
-RUN mkdir -p node_modules/.bin \
- && printf '#!/bin/sh\nexec node /app/node_modules/prisma/build/index.js "$@"\n' > node_modules/.bin/prisma \
- && chmod +x node_modules/.bin/prisma \
- && chown -R nextjs:nodejs node_modules/.bin
+COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@prisma/client ./node_modules/@prisma/client
 
 USER nextjs
 EXPOSE 3000
