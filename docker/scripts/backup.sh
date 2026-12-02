@@ -6,6 +6,13 @@ set -euo pipefail
 # Catatan: IMS_MASTER_KEY TIDAK dibackup di sini — simpan terpisah di brankas!
 # ==============================================================================
 
+if [ -f ".env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source ".env"
+  set +a
+fi
+
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 TARGET_DIR="${BACKUP_DIR}/${TIMESTAMP}"

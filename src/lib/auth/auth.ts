@@ -7,9 +7,22 @@ import { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { recordAuditLog } from "@/lib/audit";
 
+const trustedOrigins = Array.from(
+  new Set(
+    [
+      process.env.BETTER_AUTH_URL,
+      process.env.NEXT_PUBLIC_APP_URL,
+      ...(process.env.BETTER_AUTH_TRUSTED_ORIGINS || "")
+        .split(",")
+        .map((s) => s.trim()),
+    ].filter((v): v is string => Boolean(v))
+  )
+);
+
 export const auth = betterAuth({
   appName: "IMS — Infrastructure Management System",
   baseURL: process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+  trustedOrigins,
   secret:
     process.env.BETTER_AUTH_SECRET ||
     "dev-only-fallback-secret-replace-in-production-0000000000000000",

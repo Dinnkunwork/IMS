@@ -25,10 +25,13 @@ cp .env.example .env
 # Edit .env: isi BETTER_AUTH_SECRET, POSTGRES_PASSWORD, MINIO_SECRET_KEY, dan URL internal HTTPS
 
 # 3. Generate Master Key (KEK) 32-byte untuk Credential Vault
+# PENTING (Ubuntu 24.04): Container ims-app berjalan sebagai UID 1001 (nextjs).
+# Gunakan folder chmod 700 + file chmod 444 (atau chown 1001:1001 + chmod 400) agar container bisa membacanya tanpa EACCES!
 mkdir -p docker/secrets
+chmod 700 docker/secrets
 openssl rand -hex 32 > docker/secrets/ims_master_key
-chmod 400 docker/secrets/ims_master_key
-# PENTING: Backup file ims_master_key ini secara terpisah (offline/brankas)!
+chmod 444 docker/secrets/ims_master_key
+# Backup file ims_master_key ini secara terpisah (offline/brankas)!
 
 # 4. Build dan jalankan 3 container inti (ims-postgres, ims-minio, ims-app)
 docker compose -f docker/docker-compose.yml --env-file .env up -d --build

@@ -1,0 +1,15 @@
+node_modules/
+.next/
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+docker/secrets/
+backups/
+coverage/
+tests/
+docs/
+*.log
+*.tsbuildinfo
+.DS_Store
