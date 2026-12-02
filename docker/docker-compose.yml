@@ -1,0 +1,102 @@
+name: ims
+
+services:
+  ims-postgres:
+    image: postgres:16-alpine
+    container_name: ims-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ims}
+      POSTGRES_USER: ${POSTGRES_USER:-ims}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ims_change_me}
+    volumes:
+      - ims_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ims} -d ${POSTGRES_DB:-ims}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ims-net
+
+  ims-minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: ims-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-ims_minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-ims_minio_change_me}
+    volumes:
+      - ims_minio_data:/data
+    ports:
+      # Console dibatasi ke localhost saja untuk keamanan on-premise
+      - "127.0.0.1:9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ims-net
+
+  ims-minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    container_name: ims-minio-init
+    depends_on:
+      ims-minio:
+        condition: service_healthy
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-ims_minio_admin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-ims_minio_change_me}
+    volumes:
+      - ./scripts/init-minio.sh:/init-minio.sh:ro
+    entrypoint: ["/bin/sh", "/init-minio.sh"]
+    networks:
+      - ims-net
+
+  ims-app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: ims-app
+    restart: unless-stopped
+    depends_on:
+      ims-postgres:
+        condition: service_healthy
+      ims-minio:
+        condition: service_healthy
+    ports:
+      - "${IMS_HOST_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET wajib diisi}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ims}:${POSTGRES_PASSWORD:-ims_change_me}@ims-postgres:5432/${POSTGRES_DB:-ims}?schema=public
+      MINIO_ENDPOINT: http://ims-minio:9000
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-ims_minio_admin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-ims_minio_change_me}
+      MINIO_BUCKET_ATTACHMENTS: ${MINIO_BUCKET_ATTACHMENTS:-ims-attachments}
+      MINIO_BUCKET_FIREWALL: ${MINIO_BUCKET_FIREWALL:-ims-firewall-configs}
+      MINIO_BUCKET_REPORTS: ${MINIO_BUCKET_REPORTS:-ims-reports}
+      MINIO_BUCKET_BRANDING: ${MINIO_BUCKET_BRANDING:-ims-branding}
+      IMS_MASTER_KEY_VERSION: ${IMS_MASTER_KEY_VERSION:-1}
+      IMS_MASTER_KEY_FILE: /run/secrets/ims_master_key
+    secrets:
+      - ims_master_key
+    networks:
+      - ims-net
+
+secrets:
+  ims_master_key:
+    file: ./secrets/ims_master_key
+
+volumes:
+  ims_pg_data:
+  ims_minio_data:
+
+networks:
+  ims-net:
+    driver: bridge

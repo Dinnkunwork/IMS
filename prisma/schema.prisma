@@ -1,0 +1,844 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// 1. AUTHENTICATION (Better Auth + 2FA), RBAC & SYSTEM SETTINGS
+// ============================================================
+
+enum UserRole {
+  SUPER_ADMIN
+  INFRA_ENGINEER
+  VIEWER
+  AUDITOR
+}
+
+enum EnvironmentType {
+  PRODUCTION
+  STAGING
+  DEVELOPMENT
+  DR
+  MANAGEMENT
+}
+
+model User {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  emailVerified    Boolean   @default(true)
+  name             String
+  image            String?
+  role             UserRole  @default(VIEWER)
+  department       String?
+  isActive         Boolean   @default(true)
+  twoFactorEnabled Boolean   @default(false)
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  accounts         Account[]
+  sessions         Session[]
+  twoFactors       TwoFactor[]
+  auditLogs        AuditLog[]
+  runbookRevisions RunbookRevision[]
+  reportHistories  ReportHistory[]
+  firewallBackups  FirewallConfigBackup[]
+
+  @@index([role, isActive])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  userId                String
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Verification {
+  id         String    @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime? @default(now())
+  updatedAt  DateTime? @updatedAt
+
+  @@index([identifier])
+}
+
+model TwoFactor {
+  id          String @id @default(cuid())
+  userId      String
+  secret      String
+  backupCodes String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+// ============================================================
+// 2. PHYSICAL LOCATION & RACK MANAGEMENT
+// ============================================================
+
+enum SiteType {
+  ON_PREMISE_DC
+  SERVER_ROOM
+  COLOCATION
+  BRANCH_OFFICE
+  CLOUD_REGION
+}
+
+model Site {
+  id         String   @id @default(cuid())
+  code       String   @unique
+  name       String
+  type       SiteType @default(ON_PREMISE_DC)
+  address    String?
+  picName    String?
+  picContact String?
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  racks   Rack[]
+  assets  Asset[]
+  vlans   Vlan[]
+  subnets Subnet[]
+}
+
+model Rack {
+  id          String   @id @default(cuid())
+  siteId      String
+  code        String
+  name        String
+  totalUnits  Int      @default(42)
+  powerCapKw  Decimal? @db.Decimal(6, 2)
+  locationRow String?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  site   Site    @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  assets Asset[]
+
+  @@unique([siteId, code])
+  @@index([siteId])
+}
+
+// ============================================================
+// 3. INFRASTRUCTURE ASSETS & LIFECYCLE (CMDB CORE)
+// ============================================================
+
+enum AssetCategory {
+  PHYSICAL_SERVER
+  FIREWALL
+  SWITCH
+  ROUTER
+  ACCESS_POINT
+  STORAGE
+  UPS
+  KVM
+  LOAD_BALANCER
+  OTHER
+}
+
+enum AssetStatus {
+  ACTIVE
+  STAGING
+  MAINTENANCE
+  SPARE
+  DECOMMISSIONED
+}
+
+model Asset {
+  id               String          @id @default(cuid())
+  assetTag         String
+  name             String
+  hostname         String?
+  category         AssetCategory
+  status           AssetStatus     @default(ACTIVE)
+  environment      EnvironmentType @default(PRODUCTION)
+
+  vendor           String?
+  model            String?
+  serialNumber     String?
+  firmwareVersion  String?
+
+  siteId           String?
+  rackId           String?
+  uStart           Int?
+  uHeight          Int?
+
+  purchaseDate     DateTime?
+  poNumber         String?
+  supplierVendor   String?
+  purchasePrice    Decimal?        @db.Decimal(14, 2)
+  currency         String          @default("IDR")
+  warrantyExpiry   DateTime?
+  supportExpiry    DateTime?
+  eolDate          DateTime?
+  picName          String?
+  department       String?
+  notes            String?
+  customAttributes Json?
+
+  deletedAt        DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  site             Site?                 @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  rack             Rack?                 @relation(fields: [rackId], references: [id], onDelete: SetNull)
+  physicalServer   PhysicalServerDetail?
+  firewall         FirewallDetail?
+  hostedVms        VirtualMachine[]      @relation("HostServerVms")
+  licenses         InfraLicense[]
+  ipAllocations    IpAllocation[]
+  applicationHosts ApplicationHost[]
+  credentialLinks  CredentialLink[]
+  runbookLinks     RunbookLink[]
+
+  @@index([category, status, deletedAt])
+  @@index([siteId, rackId])
+  @@index([warrantyExpiry])
+  @@index([eolDate])
+}
+
+model PhysicalServerDetail {
+  id             String  @id @default(cuid())
+  assetId        String  @unique
+  cpuModel       String?
+  cpuSockets     Int?
+  cpuCoresTotal  Int?
+  ramTotalGb     Int?
+  storageTotalGb Int?
+  storageConfig  String?
+  hypervisorType String?
+  clusterName    String?
+  osVersion      String?
+  mgmtInterface  String?
+  powerSupplies  Int?    @default(2)
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model InfraLicense {
+  id           String    @id @default(cuid())
+  name         String
+  vendor       String
+  licenseType  String?
+  quantity     Int       @default(1)
+  assetId      String?
+  purchaseDate DateTime?
+  expiryDate   DateTime?
+  poNumber     String?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  asset Asset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([expiryDate])
+}
+
+// ============================================================
+// 4. VIRTUAL MACHINES & APPLICATIONS
+// ============================================================
+
+enum VmStatus {
+  RUNNING
+  STOPPED
+  MAINTENANCE
+  DECOMMISSIONED
+}
+
+model VirtualMachine {
+  id             String          @id @default(cuid())
+  name           String
+  hostname       String?
+  hostAssetId    String?
+  hypervisorVmId String?
+  status         VmStatus        @default(RUNNING)
+  environment    EnvironmentType @default(PRODUCTION)
+
+  osName         String?
+  osVersion      String?
+  vcpu           Int             @default(2)
+  ramGb          Int             @default(4)
+  diskGb         Int             @default(50)
+  backupPolicy   String?
+  picName        String?
+  notes          String?
+
+  deletedAt      DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  hostAsset        Asset?            @relation("HostServerVms", fields: [hostAssetId], references: [id], onDelete: SetNull)
+  ipAllocations    IpAllocation[]
+  applicationHosts ApplicationHost[]
+  credentialLinks  CredentialLink[]
+  runbookLinks     RunbookLink[]
+
+  @@index([hostAssetId, deletedAt])
+  @@index([status, environment, deletedAt])
+}
+
+enum AppCriticality {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+model Application {
+  id            String          @id @default(cuid())
+  code          String
+  name          String
+  description   String?
+  criticality   AppCriticality  @default(MEDIUM)
+  environment   EnvironmentType @default(PRODUCTION)
+  url           String?
+  ports         String?
+  techStack     String?
+  businessOwner String?
+  technicalPic  String?
+  repositoryUrl String?
+  notes         String?
+  deletedAt     DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  hosts            ApplicationHost[]
+  firewallRuleApps FirewallRuleAppLink[]
+  credentialLinks  CredentialLink[]
+  runbookLinks     RunbookLink[]
+
+  @@index([criticality, environment, deletedAt])
+}
+
+model ApplicationHost {
+  id            String  @id @default(cuid())
+  applicationId String
+  assetId       String?
+  vmId          String?
+  role          String?
+
+  application Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  asset       Asset?          @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  vm          VirtualMachine? @relation(fields: [vmId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, assetId])
+  @@unique([applicationId, vmId])
+  @@index([vmId])
+  @@index([assetId])
+}
+
+// ============================================================
+// 5. STRUCTURED IPAM (VLAN, SUBNET, IP ALLOCATION)
+// ============================================================
+
+enum IpStatus {
+  USED
+  RESERVED
+  DHCP
+  AVAILABLE
+}
+
+enum IpRole {
+  PRODUCTION
+  MANAGEMENT_ILO
+  CLUSTER
+  VIP_FLOATING
+  WAN
+  DMZ
+  OTHER
+}
+
+model Vlan {
+  id          String   @id @default(cuid())
+  siteId      String?
+  vlanNumber  Int
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  site    Site?    @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  subnets Subnet[]
+
+  @@unique([siteId, vlanNumber])
+}
+
+model Subnet {
+  id           String          @id @default(cuid())
+  siteId       String?
+  vlanId       String?
+  cidr         String
+  ipVersion    Int             @default(4)
+  networkStart Decimal         @db.Decimal(39, 0)
+  networkEnd   Decimal         @db.Decimal(39, 0)
+  usableHosts  Int             @default(254)
+  name         String
+  gateway      String?
+  dnsServers   String?
+  dhcpRange    String?
+  environment  EnvironmentType @default(PRODUCTION)
+  description  String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  site        Site?          @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  vlan        Vlan?          @relation(fields: [vlanId], references: [id], onDelete: SetNull)
+  allocations IpAllocation[]
+
+  @@unique([siteId, cidr])
+  @@index([vlanId])
+  @@index([networkStart, networkEnd])
+}
+
+model IpAllocation {
+  id            String   @id @default(cuid())
+  subnetId      String
+  ipAddress     String
+  ipNumeric     Decimal  @db.Decimal(39, 0)
+  status        IpStatus @default(USED)
+  role          IpRole   @default(PRODUCTION)
+  interfaceName String?
+  dnsName       String?
+  macAddress    String?
+  description   String?
+
+  assetId       String?
+  vmId          String?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  subnet Subnet          @relation(fields: [subnetId], references: [id], onDelete: Cascade)
+  asset  Asset?          @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  vm     VirtualMachine? @relation(fields: [vmId], references: [id], onDelete: SetNull)
+
+  @@unique([subnetId, ipAddress])
+  @@index([subnetId, ipNumeric])
+  @@index([ipAddress])
+  @@index([assetId])
+  @@index([vmId])
+}
+
+// ============================================================
+// 6. FIREWALL DOCUMENTATION & CONFIG IMPORTS (Phase 3 ready)
+// ============================================================
+
+enum FirewallVendor {
+  FORTIGATE
+  MIKROTIK
+  WATCHGUARD_FIREBOX
+  OTHER
+}
+
+enum FirewallHaMode {
+  STANDALONE
+  ACTIVE_PASSIVE
+  ACTIVE_ACTIVE
+}
+
+enum FirewallAction {
+  ALLOW
+  DENY
+  DROP
+  REJECT
+}
+
+model FirewallDetail {
+  id               String         @id @default(cuid())
+  assetId          String         @unique
+  vendor           FirewallVendor
+  haMode           FirewallHaMode @default(STANDALONE)
+  haPeerAssetId    String?
+  managementUrl    String?
+  lastConfigSyncAt DateTime?
+
+  asset         Asset                  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  interfaces    FirewallInterface[]
+  rules         FirewallRule[]
+  vpnTunnels    FirewallVpnTunnel[]
+  configBackups FirewallConfigBackup[]
+}
+
+model FirewallInterface {
+  id          String  @id @default(cuid())
+  firewallId  String
+  name        String
+  zone        String?
+  ipCidr      String?
+  vlanNumber  Int?
+  role        String?
+  status      String  @default("UP")
+  description String?
+
+  firewall FirewallDetail @relation(fields: [firewallId], references: [id], onDelete: Cascade)
+
+  @@unique([firewallId, name])
+}
+
+model FirewallRule {
+  id             String         @id @default(cuid())
+  firewallId     String
+  externalRuleId String?
+  sequence       Int            @default(0)
+  name           String
+  chainOrType    String         @default("POLICY")
+  sourceZone     String?
+  sourceAddress  String
+  destZone       String?
+  destAddress    String
+  servicePort    String
+  action         FirewallAction @default(ALLOW)
+  natEnabled     Boolean        @default(false)
+  natDetail      String?
+  isEnabled      Boolean        @default(true)
+  isLogged       Boolean        @default(true)
+  ticketNumber   String?
+  businessReason String?
+  reviewDueDate  DateTime?
+  rawVendorMeta  Json?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  firewall FirewallDetail        @relation(fields: [firewallId], references: [id], onDelete: Cascade)
+  appLinks FirewallRuleAppLink[]
+
+  @@index([firewallId, sequence])
+  @@index([firewallId, externalRuleId])
+  @@index([reviewDueDate])
+}
+
+model FirewallRuleAppLink {
+  id             String @id @default(cuid())
+  firewallRuleId String
+  applicationId  String
+
+  firewallRule FirewallRule @relation(fields: [firewallRuleId], references: [id], onDelete: Cascade)
+  application  Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([firewallRuleId, applicationId])
+}
+
+model FirewallVpnTunnel {
+  id             String  @id @default(cuid())
+  firewallId     String
+  name           String
+  vpnType        String
+  localGateway   String?
+  remoteGateway  String?
+  localSubnets   String?
+  remoteSubnets  String?
+  encryptionInfo String?
+  status         String  @default("ACTIVE")
+  remotePic      String?
+  notes          String?
+
+  firewall FirewallDetail @relation(fields: [firewallId], references: [id], onDelete: Cascade)
+
+  @@index([firewallId])
+}
+
+model FirewallConfigBackup {
+  id             String         @id @default(cuid())
+  firewallId     String
+  fileName       String
+  objectKey      String
+  fileSizeBytes  Int
+  sha256Checksum String
+  vendorFormat   FirewallVendor
+  importedRules  Int            @default(0)
+  uploadedById   String
+  notes          String?
+  createdAt      DateTime       @default(now())
+
+  firewall   FirewallDetail @relation(fields: [firewallId], references: [id], onDelete: Cascade)
+  uploadedBy User           @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([firewallId, createdAt])
+}
+
+// ============================================================
+// 7. ENCRYPTED CREDENTIAL VAULT (Phase 2 ready)
+// ============================================================
+
+enum CredentialType {
+  USERNAME_PASSWORD
+  SSH_KEY
+  API_TOKEN
+  SNMP
+  SSL_CERTIFICATE
+  DATABASE_DSN
+  OTHER
+}
+
+model Credential {
+  id              String          @id @default(cuid())
+  title           String
+  type            CredentialType  @default(USERNAME_PASSWORD)
+  environment     EnvironmentType @default(PRODUCTION)
+  username        String?
+  targetHostUrl   String?
+  notes           String?
+
+  encryptedSecret String
+  secretIv        String
+  secretAuthTag   String
+  encryptedDek    String
+  dekIv           String
+  dekAuthTag      String
+  keyVersion      Int             @default(1)
+
+  lastRotatedAt   DateTime?
+  nextRotationAt  DateTime?
+  expiresAt       DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  links CredentialLink[]
+
+  @@index([type, environment, deletedAt])
+  @@index([nextRotationAt])
+  @@index([expiresAt])
+}
+
+model CredentialLink {
+  id            String  @id @default(cuid())
+  credentialId  String
+  assetId       String?
+  vmId          String?
+  applicationId String?
+
+  credential  Credential      @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  asset       Asset?          @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  vm          VirtualMachine? @relation(fields: [vmId], references: [id], onDelete: Cascade)
+  application Application?    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, assetId])
+  @@unique([credentialId, vmId])
+  @@unique([credentialId, applicationId])
+  @@index([assetId])
+  @@index([vmId])
+  @@index([applicationId])
+}
+
+// ============================================================
+// 8. APPLICATION RUNBOOKS & KNOWLEDGE BASE (Phase 2 ready)
+// ============================================================
+
+enum RunbookStatus {
+  DRAFT
+  PUBLISHED
+  NEEDS_REVIEW
+  ARCHIVED
+}
+
+enum RunbookCategory {
+  DEPLOYMENT
+  INCIDENT_TROUBLESHOOTING
+  BACKUP_RESTORE
+  DISASTER_RECOVERY
+  MAINTENANCE_SOP
+  ARCHITECTURE_DOC
+  OTHER
+}
+
+model Runbook {
+  id              String          @id @default(cuid())
+  slug            String
+  title           String
+  category        RunbookCategory @default(MAINTENANCE_SOP)
+  status          RunbookStatus   @default(DRAFT)
+  tags            String[]        @default([])
+  contentMarkdown String          @db.Text
+  currentVersion  Int             @default(1)
+  isTemplate      Boolean         @default(false)
+  lastReviewedAt  DateTime?
+  nextReviewAt    DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  revisions   RunbookRevision[]
+  attachments RunbookAttachment[]
+  links       RunbookLink[]
+
+  @@index([status, category, deletedAt])
+  @@index([nextReviewAt])
+}
+
+model RunbookRevision {
+  id              String   @id @default(cuid())
+  runbookId       String
+  version         Int
+  title           String
+  contentMarkdown String   @db.Text
+  changeSummary   String?
+  authorId        String
+  createdAt       DateTime @default(now())
+
+  runbook Runbook @relation(fields: [runbookId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@unique([runbookId, version])
+  @@index([runbookId, createdAt])
+}
+
+model RunbookAttachment {
+  id            String   @id @default(cuid())
+  runbookId     String
+  fileName      String
+  mimeType      String
+  fileSizeBytes Int
+  objectKey     String
+  isInlineImage Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  runbook Runbook @relation(fields: [runbookId], references: [id], onDelete: Cascade)
+
+  @@index([runbookId])
+}
+
+model RunbookLink {
+  id            String  @id @default(cuid())
+  runbookId     String
+  assetId       String?
+  vmId          String?
+  applicationId String?
+
+  runbook     Runbook         @relation(fields: [runbookId], references: [id], onDelete: Cascade)
+  asset       Asset?          @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  vm          VirtualMachine? @relation(fields: [vmId], references: [id], onDelete: Cascade)
+  application Application?    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([runbookId, assetId])
+  @@unique([runbookId, vmId])
+  @@unique([runbookId, applicationId])
+  @@index([assetId])
+  @@index([vmId])
+  @@index([applicationId])
+}
+
+// ============================================================
+// 9. REPORTING ARCHIVE, ALERTS & IMMUTABLE AUDIT LOG
+// ============================================================
+
+enum ReportType {
+  ASSET_INVENTORY
+  SERVER_VM_CAPACITY
+  IPAM_ALLOCATION
+  FIREWALL_AUDIT
+  EXPIRY_COMPLIANCE
+  RUNBOOK_EXPORT
+}
+
+enum ReportFormat {
+  PDF
+  XLSX
+}
+
+model ReportHistory {
+  id             String       @id @default(cuid())
+  reportType     ReportType
+  format         ReportFormat
+  title          String
+  filtersApplied Json?
+  objectKey      String
+  fileSizeBytes  Int
+  generatedById  String
+  createdAt      DateTime     @default(now())
+
+  generatedBy User @relation(fields: [generatedById], references: [id], onDelete: Restrict)
+
+  @@index([reportType, createdAt])
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+model SystemAlert {
+  id         String        @id @default(cuid())
+  code       String
+  severity   AlertSeverity
+  title      String
+  message    String
+  entityType String
+  entityId   String
+  isResolved Boolean       @default(false)
+  notifiedAt DateTime?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([code, entityType, entityId])
+  @@index([isResolved, severity])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  actorEmail  String
+  actorRole   UserRole
+  action      String
+  module      String
+  entityId    String?
+  entityLabel String?
+  ipAddress   String?
+  userAgent   String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([module, action, createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityId])
+}

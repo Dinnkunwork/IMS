@@ -1,0 +1,133 @@
+import { PrismaClient, UserRole } from "@prisma/client";
+import { hash } from "@node-rs/argon2";
+import fs from "node:fs";
+import path from "node:path";
+
+const prisma = new PrismaClient();
+
+async function applySqlConstraints() {
+  const sqlPath = path.join(process.cwd(), "prisma", "sql", "constraints.sql");
+  if (!fs.existsSync(sqlPath)) return;
+  const sql = fs.readFileSync(sqlPath, "utf8");
+
+  // Eksekusi statement SQL secara terpisah (menjaga blok DO $$ ... $$; utuh)
+  const statements: string[] = [];
+  let buffer = "";
+  let inDollarBlock = false;
+
+  for (const rawLine of sql.split("\n")) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("--")) continue;
+    buffer += rawLine + "\n";
+
+    if (trimmed.includes("DO $$")) {
+      inDollarBlock = true;
+    } else if (inDollarBlock && trimmed.endsWith("$$;")) {
+      inDollarBlock = false;
+      statements.push(buffer.trim());
+      buffer = "";
+    } else if (!inDollarBlock && trimmed.endsWith(";")) {
+      statements.push(buffer.trim());
+      buffer = "";
+    }
+  }
+
+  for (const stmt of statements) {
+    await prisma.$executeRawUnsafe(stmt);
+  }
+  console.log(`[seed] Applied ${statements.length} PostgreSQL constraints & search indexes.`);
+}
+
+async function seedAdminUser() {
+  const email = (process.env.IMS_SEED_ADMIN_EMAIL || "admin@ims.local").toLowerCase();
+  const password = process.env.IMS_SEED_ADMIN_PASSWORD || "ChangeMeNow!2026";
+  const name = process.env.IMS_SEED_ADMIN_NAME || "Super Admin IMS";
+
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing) {
+    console.log(`[seed] Super Admin (${email}) already exists.`);
+    return existing;
+  }
+
+  const passwordHash = await hash(password, {
+    memoryCost: 65536,
+    timeCost: 3,
+    parallelism: 1,
+  });
+
+  const user = await prisma.user.create({
+    data: {
+      email,
+      name,
+      role: UserRole.SUPER_ADMIN,
+      department: "IT Infrastructure",
+      isActive: true,
+      emailVerified: true,
+      accounts: {
+        create: {
+          accountId: email,
+          providerId: "credential",
+          password: passwordHash,
+        },
+      },
+    },
+  });
+
+  console.log(`[seed] Created Super Admin: ${email}`);
+  return user;
+}
+
+async function seedDefaultSettings() {
+  const defaults: Array<{ key: string; value: object }> = [
+    {
+      key: "company_branding",
+      value: {
+        companyName: "PT Infrastruktur Internal",
+        divisionName: "Divisi IT Infrastructure & Operations",
+        address: "Data Center Pusat",
+        logoObjectKey: null,
+        signers: {
+          preparedBy: "Infra Engineer",
+          reviewedBy: "IT Infrastructure Lead",
+          approvedBy: "Head of IT",
+        },
+      },
+    },
+    {
+      key: "alert_thresholds",
+      value: {
+        warrantyWarningDays: 60,
+        warrantyCriticalDays: 30,
+        eolWarningDays: 90,
+        subnetUtilizationWarningPct: 80,
+        credentialRotationWarningDays: 14,
+        runbookReviewWarningDays: 14,
+      },
+    },
+  ];
+
+  for (const item of defaults) {
+    await prisma.systemSetting.upsert({
+      where: { key: item.key },
+      update: {},
+      create: { key: item.key, value: item.value },
+    });
+  }
+  console.log("[seed] Default system settings ensured.");
+}
+
+async function main() {
+  await applySqlConstraints();
+  await seedAdminUser();
+  await seedDefaultSettings();
+  console.log("[seed] IMS seed completed successfully.");
+}
+
+main()
+  .catch((err) => {
+    console.error("[seed] Failed:", err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });
