@@ -42,7 +42,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/node_modules/.prisma ./node_modul
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/prisma ./node_modules/prisma
 RUN mkdir -p node_modules/.bin \
- && ln -sf ../prisma/build/index.js node_modules/.bin/prisma \
+ && printf '#!/bin/sh\nexec node /app/node_modules/prisma/build/index.js "$@"\n' > node_modules/.bin/prisma \
+ && chmod +x node_modules/.bin/prisma \
  && chown -R nextjs:nodejs node_modules/.bin
 
 USER nextjs
