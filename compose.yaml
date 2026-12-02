@@ -1,0 +1,6 @@
+# Root Compose entry point — memungkinkan perintah singkat:
+#   docker compose up -d --build
+#   docker compose logs -f ims-app
+#   docker compose --profile https up -d --build
+include:
+  - docker/docker-compose.yml

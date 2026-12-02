@@ -68,6 +68,7 @@ services:
       IMS_SEED_ADMIN_EMAIL: ${IMS_SEED_ADMIN_EMAIL:-admin@ims.local}
       IMS_SEED_ADMIN_PASSWORD: ${IMS_SEED_ADMIN_PASSWORD:-ChangeMeNow!2026}
       IMS_SEED_ADMIN_NAME: ${IMS_SEED_ADMIN_NAME:-Super Admin IMS}
+      IMS_SKIP_AUTO_INIT: ${IMS_SKIP_AUTO_INIT:-false}
     secrets:
       - ims_master_key
     healthcheck:
@@ -75,7 +76,28 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 60s
+    networks:
+      - ims-net
+
+  # Opsional: Reverse Proxy HTTPS internal (aktifkan dengan: docker compose --profile https up -d --build)
+  ims-caddy:
+    image: caddy:2-alpine
+    container_name: ims-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      ims-app:
+        condition: service_healthy
+    environment:
+      IMS_DOMAIN: ${IMS_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ims_caddy_data:/data
+      - ims_caddy_config:/config
     networks:
       - ims-net
 
@@ -86,6 +108,8 @@ secrets:
 volumes:
   ims_pg_data:
   ims_minio_data:
+  ims_caddy_data:
+  ims_caddy_config:
 
 networks:
   ims-net:

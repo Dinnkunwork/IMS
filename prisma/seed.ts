@@ -153,20 +153,31 @@ async function seedRunbookTemplates(adminUserId: string) {
   console.log(`[seed] Runbook SOP templates ensured (${created} newly created).`);
 }
 
+async function ensureBucketsWithRetry(maxAttempts = 5, delayMs = 2000) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await storageService.ensureBuckets();
+      console.log("[seed] MinIO private buckets ensured.");
+      return;
+    } catch (err) {
+      if (attempt === maxAttempts) {
+        console.warn(
+          `[seed] MinIO bucket init skipped after ${maxAttempts} attempts (akan dibuat otomatis saat upload pertama):`,
+          err instanceof Error ? err.message : err
+        );
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
 async function main() {
   await applySqlConstraints();
   const admin = await seedAdminUser();
   await seedDefaultSettings();
   await seedRunbookTemplates(admin.id);
-  try {
-    await storageService.ensureBuckets();
-    console.log("[seed] MinIO private buckets ensured.");
-  } catch (err) {
-    console.warn(
-      "[seed] MinIO bucket init skipped (akan dibuat otomatis saat upload pertama):",
-      err instanceof Error ? err.message : err
-    );
-  }
+  await ensureBucketsWithRetry();
   console.log("[seed] IMS seed completed successfully.");
 }
 
