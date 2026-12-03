@@ -111,6 +111,7 @@ export function VaultClient({
   applications,
   canWrite,
   canReveal,
+  initialSearch = "",
 }: {
   credentials: CredentialMetaRow[];
   assets: Array<{ id: string; assetTag: string; name: string }>;
@@ -118,10 +119,11 @@ export function VaultClient({
   applications: Array<{ id: string; code: string; name: string }>;
   canWrite: boolean;
   canReveal: boolean;
+  initialSearch?: string;
 }) {
   const router = useRouter();
   const toast = useToast();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [typeFilter, setTypeFilter] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [rotateTarget, setRotateTarget] = useState<CredentialMetaRow | null>(null);
@@ -440,11 +442,11 @@ export function VaultClient({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <Lock className="h-5 w-5 text-slate-800" />
             Encrypted Credential Vault
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Envelope Encryption AES-256-GCM (KEK/DEK + AAD). Setiap aksi reveal/copy wajib tercatat di Immutable Audit Log.
           </p>
         </div>
@@ -496,7 +498,7 @@ export function VaultClient({
       ) : (
         <Card className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
               <tr>
                 <th className="px-4 py-3 font-semibold">Kredensial &amp; Target</th>
                 <th className="px-4 py-3 font-semibold">Tipe &amp; Env</th>
@@ -506,14 +508,14 @@ export function VaultClient({
                 <th className="px-4 py-3 text-right font-semibold">Aksi Secret</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.map((c) => {
                 const rotState = isPastOrSoon(c.nextRotationAt);
                 const expState = isPastOrSoon(c.expiresAt);
                 return (
-                  <tr key={c.id} className="hover:bg-slate-50/70">
+                  <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                         <KeyRound className="h-3.5 w-3.5 text-slate-400" />
                         {c.title}
                       </div>
@@ -525,7 +527,7 @@ export function VaultClient({
                       <div><Badge tone="neutral">{TYPE_LABELS[c.type] || c.type}</Badge></div>
                       <div><StatusBadge status={c.environment} /></div>
                     </td>
-                    <td className="px-4 py-3 font-mono-code text-slate-700">
+                    <td className="px-4 py-3 font-mono-code text-slate-700 dark:text-slate-300">
                       {c.username || "—"}
                     </td>
                     <td className="px-4 py-3">
@@ -545,7 +547,7 @@ export function VaultClient({
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                       <div className="flex items-center gap-1">
                         <span>Rot: {formatDateId(c.nextRotationAt)}</span>
                         {rotState === "expired" && <Badge tone="red">Lewat</Badge>}
@@ -626,7 +628,7 @@ export function VaultClient({
         description="Aksi pembukaan secret ini telah dicatat secara permanen di Immutable Audit Log."
       >
         {revealLoading ? (
-          <p className="py-6 text-center text-xs text-slate-500">
+          <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
             Mencatat Audit Log &amp; mendekripsi AES-256-GCM...
           </p>
         ) : revealError ? (
@@ -693,7 +695,7 @@ export function VaultClient({
             </div>
           </div>
         ) : (
-          <p className="py-4 text-center text-xs text-slate-500">Secret telah disembunyikan.</p>
+          <p className="py-4 text-center text-xs text-slate-500 dark:text-slate-400">Secret telah disembunyikan.</p>
         )}
       </Modal>
 
@@ -736,8 +738,8 @@ export function VaultClient({
             </Field>
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
-            <div className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 p-3 space-y-2">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5" /> Payload Secret (Terenkripsi AES-256-GCM)
             </div>
             {renderSecretInputs(form.type)}

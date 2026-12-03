@@ -202,11 +202,11 @@ export function ReportsClient({
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+        <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <FileBarChart2 className="h-5 w-5 text-slate-800" />
           Dokumen Report Aset &amp; Bulk Import
         </h1>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
           Generator PDF formal (kop perusahaan &amp; blok pengesahan), Excel multi-sheet, arsip MinIO, serta migrasi data massal Excel/CSV.
         </p>
       </div>
@@ -238,12 +238,12 @@ export function ReportsClient({
                   onClick={() => setReportType(r.value)}
                   className={`rounded-lg border p-4 text-left transition-colors cursor-pointer ${
                     active
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-200 bg-white hover:border-slate-300"
+                      ? "border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900"
+                      : "border-slate-200 bg-white text-slate-900 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-slate-700"
                   }`}
                 >
                   <div className="text-xs font-bold">{r.label}</div>
-                  <p className={`mt-1 text-[11px] ${active ? "text-slate-300" : "text-slate-500"}`}>
+                  <p className={`mt-1 text-[11px] ${active ? "text-slate-300 dark:text-slate-600" : "text-slate-500 dark:text-slate-400"}`}>
                     {r.desc}
                   </p>
                 </button>
@@ -252,11 +252,11 @@ export function ReportsClient({
           </div>
 
           <Card className="lg:col-span-5 p-5">
-            <h2 className="text-sm font-bold text-slate-900 mb-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-3">
               Konfigurasi &amp; Filter Cetak
             </h2>
             {!canGenerate ? (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Role Anda hanya dapat mengunduh arsip report yang sudah dibuat pada tab &ldquo;Arsip Report&rdquo;.
               </p>
             ) : (
@@ -355,7 +355,7 @@ export function ReportsClient({
         ) : (
           <Card className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Judul Dokumen</th>
                   <th className="px-4 py-3 font-semibold">Format</th>
@@ -364,17 +364,17 @@ export function ReportsClient({
                   <th className="px-4 py-3 text-right font-semibold">Unduh</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {history.map((h) => (
-                  <tr key={h.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-medium text-slate-900">{h.title}</td>
+                  <tr key={h.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">{h.title}</td>
                     <td className="px-4 py-3">
                       <Badge tone={h.format === "PDF" ? "red" : "green"}>{h.format}</Badge>
                     </td>
-                    <td className="px-4 py-3 font-mono-code text-slate-600">
+                    <td className="px-4 py-3 font-mono-code text-slate-600 dark:text-slate-400">
                       {(h.fileSizeBytes / 1024).toFixed(1)} KB
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                       <div>{h.generatedBy.name}</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">{formatDateTimeId(h.createdAt)}</div>
                     </td>
@@ -399,10 +399,10 @@ export function ReportsClient({
         <Card className="p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Bulk Import Wizard (Excel `.xlsx` / `.csv`)
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Unduh template Excel, isi data inventaris lama, lalu jalankan Dry-Run Preview sebelum commit.
               </p>
             </div>
@@ -469,9 +469,9 @@ export function ReportsClient({
           )}
 
           {preview && (
-            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 p-4">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-800">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   Hasil Validasi ({preview.summary.total} baris)
                 </span>
                 <div className="flex gap-2">
@@ -482,21 +482,21 @@ export function ReportsClient({
 
               <div className="max-h-60 overflow-auto rounded border border-slate-200 bg-white">
                 <table className="w-full text-left text-[11px]">
-                  <thead className="bg-slate-100 text-slate-600 sticky top-0">
+                  <thead className="bg-slate-100 text-slate-600 dark:text-slate-400 sticky top-0">
                     <tr>
                       <th className="px-3 py-1.5">Baris</th>
                       <th className="px-3 py-1.5">Status</th>
                       <th className="px-3 py-1.5">Keterangan</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {preview.rows.map((r) => (
                       <tr key={r.rowNumber}>
                         <td className="px-3 py-1.5 font-mono-code">#{r.rowNumber}</td>
                         <td className="px-3 py-1.5">
                           <Badge tone={r.status === "VALID" ? "green" : "red"}>{r.status}</Badge>
                         </td>
-                        <td className="px-3 py-1.5 text-slate-600">
+                        <td className="px-3 py-1.5 text-slate-600 dark:text-slate-400">
                           {r.status === "VALID"
                             ? JSON.stringify(r.data).slice(0, 120)
                             : r.errors.join("; ")}

@@ -141,8 +141,8 @@ export function SystemSettingsPanel() {
     <form onSubmit={saveAll} className="space-y-5">
       <Card className="p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <Building2 className="h-4 w-4 text-slate-700" />
-          <h2 className="text-sm font-semibold text-slate-900">
+          <Building2 className="h-4 w-4 text-slate-700 dark:text-slate-300" />
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Company Branding &amp; Blok Tanda Tangan Report PDF
           </h2>
         </div>
@@ -173,8 +173,8 @@ export function SystemSettingsPanel() {
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-slate-700" />
-            <h2 className="text-sm font-semibold text-slate-900">
+            <Bell className="h-4 w-4 text-slate-700 dark:text-slate-300" />
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Notifikasi Eksternal (Webhook &amp; Email SMTP) &amp; Alert Scheduler
             </h2>
           </div>
@@ -190,7 +190,7 @@ export function SystemSettingsPanel() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-3 rounded-lg border border-slate-200 p-3.5">
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
               <input
                 type="checkbox"
                 checked={notif.webhookEnabled}
@@ -225,7 +225,7 @@ export function SystemSettingsPanel() {
           </div>
 
           <div className="space-y-3 rounded-lg border border-slate-200 p-3.5">
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
               <input
                 type="checkbox"
                 checked={notif.smtpEnabled}
@@ -258,7 +258,7 @@ export function SystemSettingsPanel() {
         </div>
 
         <div className="flex items-center justify-between pt-2">
-          <span className="text-xs font-medium text-slate-700">{statusMsg || ""}</span>
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">{statusMsg || ""}</span>
           <Button type="submit" disabled={saving}>
             <Save className="h-3.5 w-3.5" /> {saving ? "Menyimpan..." : "Simpan Pengaturan Sistem"}
           </Button>

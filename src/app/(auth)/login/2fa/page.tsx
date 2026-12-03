@@ -44,8 +44,8 @@ export default function TwoFactorVerifyPage() {
             <KeyRound className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-slate-900">Verifikasi 2FA</h1>
-            <p className="text-xs text-slate-500">
+            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Verifikasi 2FA</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {useBackup
                 ? "Masukkan salah satu Recovery Code Anda"
                 : "Masukkan 6 digit kode dari Authenticator app"}
@@ -84,7 +84,7 @@ export default function TwoFactorVerifyPage() {
               setCode("");
               setError(null);
             }}
-            className="text-xs text-slate-600 underline hover:text-slate-900 cursor-pointer"
+            className="text-xs text-slate-600 dark:text-slate-400 underline hover:text-slate-900 cursor-pointer"
           >
             {useBackup ? "Gunakan kode Authenticator (TOTP)" : "Gunakan Recovery Code"}
           </button>

@@ -6,8 +6,12 @@ import { IpamClient } from "@/components/ipam/ipam-client";
 
 export const dynamic = "force-dynamic";
 
-export default async function IpamPage() {
-  const ctx = await requireSession();
+export default async function IpamPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ subnetId?: string }>;
+}) {
+  const [ctx, sp] = await Promise.all([requireSession(), searchParams]);
   const [vlans, subnets, sites, { items: assets }, { items: vms }] = await Promise.all([
     listVlans(),
     listSubnets(),
@@ -24,6 +28,7 @@ export default async function IpamPage() {
       assets={assets.map((a) => ({ id: a.id, assetTag: a.assetTag, name: a.name }))}
       vms={vms.map((v) => ({ id: v.id, name: v.name }))}
       canWrite={hasPermission(ctx.user.role, "ipam:write")}
+      initialSubnetId={sp.subnetId}
     />
   );
 }

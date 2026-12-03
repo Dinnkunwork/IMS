@@ -43,7 +43,13 @@ interface SearchResults {
   assets: Array<{ id: string; assetTag: string; name: string; category: string }>;
   vms: Array<{ id: string; name: string; hostname: string | null; status: string }>;
   applications: Array<{ id: string; code: string; name: string; criticality: string }>;
-  ips: Array<{ id: string; ipAddress: string; dnsName: string | null; subnet: { cidr: string } }>;
+  ips: Array<{
+    id: string;
+    ipAddress: string;
+    dnsName: string | null;
+    subnetId: string;
+    subnet: { cidr: string };
+  }>;
   sites: Array<{ id: string; code: string; name: string }>;
   runbooks: Array<{ id: string; title: string; category: string; status: string }>;
   credentials: Array<{ id: string; title: string; type: string; environment: string }>;
@@ -201,7 +207,7 @@ export function AppShell({
       items.push({
         key: `asset-${a.id}`,
         group: "Aset Infrastruktur",
-        href: "/assets",
+        href: `/assets?q=${encodeURIComponent(a.assetTag)}`,
         title: a.name,
         meta: a.assetTag,
         monoMeta: true,
@@ -211,7 +217,7 @@ export function AppShell({
       items.push({
         key: `vm-${v.id}`,
         group: "VM Server",
-        href: "/vms",
+        href: `/vms?q=${encodeURIComponent(v.name)}`,
         title: v.name,
         meta: v.hostname || v.status,
         monoMeta: true,
@@ -221,7 +227,7 @@ export function AppShell({
       items.push({
         key: `ip-${ip.id}`,
         group: "IP Allocation",
-        href: "/ipam",
+        href: `/ipam?subnetId=${encodeURIComponent(ip.subnetId)}`,
         title: ip.ipAddress,
         meta: ip.dnsName || ip.subnet.cidr,
         monoTitle: true,
@@ -241,7 +247,7 @@ export function AppShell({
       items.push({
         key: `rb-${rb.id}`,
         group: "Runbook Aplikasi",
-        href: "/runbooks",
+        href: `/runbooks?id=${encodeURIComponent(rb.id)}`,
         title: rb.title,
         meta: rb.status,
       });
@@ -250,7 +256,7 @@ export function AppShell({
       items.push({
         key: `cr-${cr.id}`,
         group: "Credential Vault (Metadata)",
-        href: "/vault",
+        href: `/vault?q=${encodeURIComponent(cr.title)}`,
         title: cr.title,
         meta: cr.type,
         monoMeta: true,

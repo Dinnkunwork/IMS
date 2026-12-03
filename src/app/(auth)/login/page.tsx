@@ -43,15 +43,15 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
+    <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4 dark:bg-slate-950">
       <Card className="w-full max-w-md p-6">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-900 text-white">
-            <ShieldCheck className="h-5 w-5" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900">
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-slate-900">IMS Console</h1>
-            <p className="text-xs text-slate-500">Infrastructure Management System — Login Internal</p>
+            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">IMS Console</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Infrastructure Management System — Login Internal</p>
           </div>
         </div>
 

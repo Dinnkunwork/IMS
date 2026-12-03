@@ -6,8 +6,12 @@ import { RunbooksClient } from "@/components/runbooks/runbooks-client";
 
 export const dynamic = "force-dynamic";
 
-export default async function RunbooksPage() {
-  const ctx = await requireSession();
+export default async function RunbooksPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ id?: string }>;
+}) {
+  const [ctx, sp] = await Promise.all([requireSession(), searchParams]);
   const includeUnpublished = hasPermission(ctx.user.role, "runbooks:read_all");
 
   const [runbooks, { items: assets }, { items: vms }, applications] = await Promise.all([
@@ -30,6 +34,7 @@ export default async function RunbooksPage() {
       vms={vms.map((v) => ({ id: v.id, name: v.name }))}
       applications={applications.map((a) => ({ id: a.id, code: a.code, name: a.name }))}
       canWrite={hasPermission(ctx.user.role, "runbooks:write")}
+      initialSelectedId={sp.id}
     />
   );
 }

@@ -34,8 +34,8 @@ function CapacityBar({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-medium text-slate-700">{label}</span>
-        <span className="font-mono-code text-slate-600">
+        <span className="font-medium text-slate-700 dark:text-slate-300">{label}</span>
+        <span className="font-mono-code text-slate-600 dark:text-slate-400">
           {used.toLocaleString("id-ID")} / {total.toLocaleString("id-ID")} {unit} ({pct}%)
         </span>
       </div>
@@ -70,10 +70,10 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">
+        <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
           Dashboard Infrastruktur
         </h1>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
           Ringkasan inventaris CMDB, alokasi kapasitas host vs VM, utilisasi IPAM, dan pengingat expiry.
         </p>
       </div>
@@ -89,7 +89,7 @@ export default async function DashboardPage() {
                   <span className="text-xs font-medium">{card.label}</span>
                   <Icon className="h-4 w-4" />
                 </div>
-                <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+                <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
                   {card.value}
                 </div>
               </Card>
@@ -102,7 +102,7 @@ export default async function DashboardPage() {
         {/* Kapasitas Host vs VM + IPAM */}
         <Card className="p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Alokasi Kapasitas &amp; IPAM
             </h2>
             <Badge tone="neutral">{kpi.totalSubnets} Subnet</Badge>
@@ -111,11 +111,11 @@ export default async function DashboardPage() {
           <CapacityBar label="RAM VM vs Physical RAM" used={capacity.vmRamGb} total={capacity.hostRamGb} unit="GB" />
           <CapacityBar label="Disk VM vs Physical Storage" used={capacity.vmDiskGb} total={capacity.hostStorageGb} unit="GB" />
           <CapacityBar label="Alokasi IP vs Total Usable IP" used={kpi.totalAllocatedIps} total={kpi.totalUsableIps} unit="IP" />
-          <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+          <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-3 text-xs text-slate-500 dark:text-slate-400">
             <span className="flex items-center gap-1.5">
               <Network className="h-3.5 w-3.5" /> Utilisasi IPAM Global: {ipUtilPct}%
             </span>
-            <Link href="/ipam" className="font-medium text-slate-900 hover:underline">
+            <Link href="/ipam" className="font-medium text-slate-900 dark:text-slate-100 hover:underline">
               Buka IPAM →
             </Link>
           </div>
@@ -124,7 +124,7 @@ export default async function DashboardPage() {
         {/* Panel Alerts */}
         <Card className="p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-amber-600" />
               Pengingat &amp; Peringatan (≤ 60 Hari)
             </h2>

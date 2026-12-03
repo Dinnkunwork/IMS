@@ -5,8 +5,12 @@ import { AssetsClient } from "@/components/cmdb/assets-client";
 
 export const dynamic = "force-dynamic";
 
-export default async function AssetsPage() {
-  const ctx = await requireSession();
+export default async function AssetsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const [ctx, sp] = await Promise.all([requireSession(), searchParams]);
   const [{ items: assets }, licenses, sites, racks] = await Promise.all([
     listAssets({ take: 200 }),
     listLicenses(),
@@ -38,6 +42,7 @@ export default async function AssetsPage() {
         totalUnits: r.totalUnits,
       }))}
       canWrite={hasPermission(ctx.user.role, "cmdb:write")}
+      initialSearch={sp.q || ""}
     />
   );
 }

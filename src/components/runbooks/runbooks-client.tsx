@@ -122,17 +122,23 @@ export function RunbooksClient({
   vms,
   applications,
   canWrite,
+  initialSelectedId,
 }: {
   runbooks: RunbookListRow[];
   assets: Array<{ id: string; assetTag: string; name: string }>;
   vms: Array<{ id: string; name: string }>;
   applications: Array<{ id: string; code: string; name: string }>;
   canWrite: boolean;
+  initialSelectedId?: string;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string>(runbooks[0]?.id ?? "");
+  const [selectedId, setSelectedId] = useState<string>(
+    initialSelectedId && runbooks.some((r) => r.id === initialSelectedId)
+      ? initialSelectedId
+      : (runbooks[0]?.id ?? "")
+  );
   const [detail, setDetail] = useState<RunbookDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [viewTab, setViewTab] = useState<"view" | "edit" | "history">("view");
@@ -393,10 +399,10 @@ export function RunbooksClient({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Dokumen Runbook Aplikasi &amp; SOP
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Editor Markdown + Diagram Mermaid, Revision History &amp; Diff, Lampiran MinIO, serta relasi CMDB &amp; Vault.
           </p>
         </div>
@@ -435,8 +441,8 @@ export function RunbooksClient({
                     }}
                     className={`w-full rounded-lg border p-3 text-left transition-colors cursor-pointer ${
                       active
-                        ? "border-slate-900 bg-slate-900 text-white"
-                        : "border-slate-200 bg-white hover:border-slate-300"
+                        ? "border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900"
+                        : "border-slate-200 bg-white text-slate-900 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-slate-700"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -446,7 +452,7 @@ export function RunbooksClient({
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <Badge tone={badge.tone}>{badge.label}</Badge>
-                      <span className={`font-mono-code text-[10px] ${active ? "text-slate-300" : "text-slate-500"}`}>
+                      <span className={`font-mono-code text-[10px] ${active ? "text-slate-300 dark:text-slate-600" : "text-slate-500 dark:text-slate-400"}`}>
                         v{r.currentVersion}
                       </span>
                       {r.isTemplate && <Badge tone="purple">Template</Badge>}
@@ -461,7 +467,7 @@ export function RunbooksClient({
         {/* Main Viewer / Editor */}
         <div className="lg:col-span-6 space-y-4">
           {loadingDetail ? (
-            <Card className="p-8 text-center text-xs text-slate-500">Memuat dokumen runbook...</Card>
+            <Card className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">Memuat dokumen runbook...</Card>
           ) : !detail ? (
             <EmptyState
               title="Pilih Dokumen Runbook"
@@ -518,7 +524,7 @@ export function RunbooksClient({
               </div>
 
               {/* Meta strip */}
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                 <Badge tone={(STATUS_BADGE[detail.status] || { tone: "neutral" as const }).tone}>
                   {detail.status}
                 </Badge>
@@ -604,8 +610,8 @@ export function RunbooksClient({
                         }`}
                       >
                         <div>
-                          <span className="font-mono-code font-bold text-slate-900">v{rev.version}</span>
-                          <span className="ml-2 text-slate-700">{rev.changeSummary || "—"}</span>
+                          <span className="font-mono-code font-bold text-slate-900 dark:text-slate-100">v{rev.version}</span>
+                          <span className="ml-2 text-slate-700 dark:text-slate-300">{rev.changeSummary || "—"}</span>
                           <div className="text-[11px] text-slate-500">
                             {rev.author.name} • {formatDateTimeId(rev.createdAt)}
                           </div>
@@ -637,7 +643,7 @@ export function RunbooksClient({
 
                   {compareRev && (
                     <div className="rounded-lg border border-slate-200 overflow-hidden">
-                      <div className="bg-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-700">
+                      <div className="bg-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                         Diff: v{compareRev.version} → v{detail.currentVersion} (Saat Ini)
                       </div>
                       <pre className="max-h-72 overflow-auto bg-slate-950 p-3 font-mono-code text-[11px] leading-relaxed">
@@ -709,7 +715,7 @@ export function RunbooksClient({
                         href="/vault"
                         className="block rounded border border-slate-200 p-2 text-xs hover:bg-slate-50"
                       >
-                        <div className="font-semibold text-slate-900">{c.title}</div>
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">{c.title}</div>
                         <div className="font-mono-code text-[11px] text-slate-500">
                           {c.username || c.type} • {c.environment}
                         </div>

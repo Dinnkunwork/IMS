@@ -7,8 +7,12 @@ import { VaultClient } from "@/components/vault/vault-client";
 
 export const dynamic = "force-dynamic";
 
-export default async function VaultPage() {
-  const ctx = await requireSession();
+export default async function VaultPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const [ctx, sp] = await Promise.all([requireSession(), searchParams]);
   if (!hasPermission(ctx.user.role, "vault:read_meta")) {
     redirect("/");
   }
@@ -35,6 +39,7 @@ export default async function VaultPage() {
       applications={applications.map((a) => ({ id: a.id, code: a.code, name: a.name }))}
       canWrite={hasPermission(ctx.user.role, "vault:write")}
       canReveal={hasPermission(ctx.user.role, "vault:reveal")}
+      initialSearch={sp.q || ""}
     />
   );
 }

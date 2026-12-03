@@ -154,10 +154,10 @@ export function SettingsClient({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">
+        <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
           Pengaturan Akun, 2FA &amp; Manajemen RBAC
         </h1>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
           Kelola keamanan 2FA TOTP akun Anda dan hak akses pengguna internal tim IT.
         </p>
       </div>
@@ -168,10 +168,10 @@ export function SettingsClient({
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="h-5 w-5 text-slate-800" />
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Two-Factor Authentication (2FA TOTP)
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Akun: {currentUser.email} ({getRoleLabel(currentUser.role)})
               </p>
             </div>
@@ -198,12 +198,12 @@ export function SettingsClient({
               <Button type="submit">Aktifkan 2FA TOTP</Button>
             </form>
           ) : (
-            <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 p-4">
               <div className="flex flex-wrap items-start gap-5">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={totpQrDataUrl} alt="QR Code 2FA TOTP" className="h-40 w-40 rounded border bg-white p-1" />
                 <div className="flex-1 space-y-2 text-xs">
-                  <div className="font-semibold text-slate-900">Simpan Recovery Codes (sekali pakai):</div>
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">Simpan Recovery Codes (sekali pakai):</div>
                   <div className="grid grid-cols-2 gap-1 font-mono-code text-[11px] bg-white p-2 rounded border">
                     {backupCodes.map((c) => (
                       <span key={c}>{c}</span>
@@ -244,7 +244,7 @@ export function SettingsClient({
         )}
 
         {totpMsg && (
-          <p className="text-xs font-medium text-slate-700">{totpMsg}</p>
+          <p className="text-xs font-medium text-slate-700 dark:text-slate-300">{totpMsg}</p>
         )}
       </Card>
 
@@ -255,7 +255,7 @@ export function SettingsClient({
       {canManageUsers && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Manajemen Pengguna &amp; Role ({users.length})
             </h2>
             <Button size="sm" onClick={() => { setError(null); setUserModalOpen(true); }}>
@@ -265,7 +265,7 @@ export function SettingsClient({
 
           <Card className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Nama / Email</th>
                   <th className="px-4 py-3 font-semibold">Role RBAC</th>
@@ -275,11 +275,11 @@ export function SettingsClient({
                   <th className="px-4 py-3 text-right font-semibold">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {users.map((u) => (
                   <tr key={u.id}>
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{u.name}</div>
+                      <div className="font-semibold text-slate-900 dark:text-slate-100">{u.name}</div>
                       <div className="text-slate-500">{u.email}</div>
                     </td>
                     <td className="px-4 py-3">
