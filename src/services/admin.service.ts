@@ -138,9 +138,11 @@ export async function updateUser(
         action:
           data.isActive === false
             ? "USER_DEACTIVATED"
-            : data.role && data.role !== existing.role
-              ? "USER_ROLE_CHANGED"
-              : "USER_UPDATE",
+            : passwordHash
+              ? "USER_PASSWORD_RESET"
+              : data.role && data.role !== existing.role
+                ? "USER_ROLE_CHANGED"
+                : "USER_UPDATE",
         module: "USER",
         entityId: updated.id,
         entityLabel: updated.email,

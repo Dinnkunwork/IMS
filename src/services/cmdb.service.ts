@@ -754,9 +754,23 @@ export async function softDeleteAsset(id: string, actor: AuditActorContext) {
     const existing = await tx.asset.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundError("Aset");
 
+    const boundIps = await tx.ipAllocation.findMany({
+      where: { assetId: id },
+      select: { ipAddress: true },
+    });
+    if (boundIps.length > 0) {
+      await tx.ipAllocation.deleteMany({ where: { assetId: id } });
+    }
+
     await tx.asset.update({
       where: { id },
-      data: { deletedAt: new Date(), status: AssetStatus.DECOMMISSIONED },
+      data: {
+        deletedAt: new Date(),
+        status: AssetStatus.DECOMMISSIONED,
+        rackId: null,
+        uStart: null,
+        uHeight: null,
+      },
     });
 
     await recordAuditLog(
@@ -766,6 +780,10 @@ export async function softDeleteAsset(id: string, actor: AuditActorContext) {
         module: "ASSET",
         entityId: id,
         entityLabel: `${existing.assetTag} - ${existing.name}`,
+        metadata:
+          boundIps.length > 0
+            ? { releasedIps: boundIps.map((i) => i.ipAddress) }
+            : undefined,
       },
       tx
     );
@@ -942,13 +960,31 @@ export async function softDeleteVm(id: string, actor: AuditActorContext) {
     const existing = await tx.virtualMachine.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundError("VM Server");
 
+    const boundIps = await tx.ipAllocation.findMany({
+      where: { vmId: id },
+      select: { ipAddress: true },
+    });
+    if (boundIps.length > 0) {
+      await tx.ipAllocation.deleteMany({ where: { vmId: id } });
+    }
+
     await tx.virtualMachine.update({
       where: { id },
       data: { deletedAt: new Date(), status: VmStatus.DECOMMISSIONED },
     });
 
     await recordAuditLog(
-      { actor, action: "VM_DELETE", module: "VM", entityId: id, entityLabel: existing.name },
+      {
+        actor,
+        action: "VM_DELETE",
+        module: "VM",
+        entityId: id,
+        entityLabel: existing.name,
+        metadata:
+          boundIps.length > 0
+            ? { releasedIps: boundIps.map((i) => i.ipAddress) }
+            : undefined,
+      },
       tx
     );
   });

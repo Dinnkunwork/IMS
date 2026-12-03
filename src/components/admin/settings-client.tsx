@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { Plus, ShieldCheck, UserCheck, UserX } from "lucide-react";
+import { KeyRound, Plus, ShieldCheck, UserCheck, UserX } from "lucide-react";
 import { UserRole } from "@prisma/client";
 import { authClient } from "@/lib/auth/client";
 import { getRoleLabel } from "@/lib/auth/rbac";
@@ -43,6 +43,17 @@ export function SettingsClient({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Change Own Password State
+  const [curPassword, setCurPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [changingPass, setChangingPass] = useState(false);
+
+  // Admin Reset Password State
+  const [resetTarget, setResetTarget] = useState<AdminUserRow | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState("");
+  const [resetting, setResetting] = useState(false);
+
   // 2FA TOTP Setup State
   const [totpPassword, setTotpPassword] = useState("");
   const [totpQrDataUrl, setTotpQrDataUrl] = useState<string | null>(null);
@@ -57,6 +68,61 @@ export function SettingsClient({
     role: "INFRA_ENGINEER",
     department: "IT Infrastructure",
   });
+
+  async function handleChangeOwnPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPassword.length < 12) {
+      toast.error("Password baru minimal 12 karakter.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("Konfirmasi password baru tidak cocok.");
+      return;
+    }
+    setChangingPass(true);
+    try {
+      const res = await authClient.changePassword({
+        currentPassword: curPassword,
+        newPassword,
+        revokeOtherSessions: true,
+      });
+      if (res.error) {
+        toast.error(res.error.message || "Gagal mengubah password. Periksa password saat ini.");
+        return;
+      }
+      setCurPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.success("Password akun berhasil diperbarui dan sesi lain telah dicabut.");
+    } finally {
+      setChangingPass(false);
+    }
+  }
+
+  async function handleAdminResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setResetting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/users/${resetTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: resetPasswordVal }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error?.message || "Gagal mereset password pengguna.");
+        return;
+      }
+      toast.success(`Password ${resetTarget.email} berhasil direset dan seluruh sesi aktifnya dicabut.`);
+      setResetTarget(null);
+      setResetPasswordVal("");
+      router.refresh();
+    } finally {
+      setResetting(false);
+    }
+  }
 
   async function handleEnable2fa(e: React.FormEvent) {
     e.preventDefault();
@@ -162,6 +228,59 @@ export function SettingsClient({
         </p>
       </div>
 
+      {/* Change Own Password Card */}
+      <Card className="p-5 max-w-2xl space-y-4">
+        <div className="flex items-center gap-2.5">
+          <KeyRound className="h-5 w-5 text-slate-800 dark:text-slate-200" aria-hidden="true" />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Ganti Password Akun
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Minimal 12 karakter. Mengubah password akan otomatis mencabut sesi login di perangkat lain.
+            </p>
+          </div>
+        </div>
+        <form onSubmit={handleChangeOwnPassword} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Field label="Password Saat Ini" required>
+              <Input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={curPassword}
+                onChange={(e) => setCurPassword(e.target.value)}
+              />
+            </Field>
+            <Field label="Password Baru (Min 12)" required>
+              <Input
+                type="password"
+                required
+                minLength={12}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </Field>
+            <Field label="Konfirmasi Password Baru" required>
+              <Input
+                type="password"
+                required
+                minLength={12}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit" disabled={changingPass}>
+              {changingPass ? "Menyimpan..." : "Perbarui Password"}
+            </Button>
+          </div>
+        </form>
+      </Card>
+
       {/* 2FA Card */}
       <Card className="p-5 max-w-2xl space-y-4">
         <div className="flex items-center justify-between">
@@ -204,7 +323,7 @@ export function SettingsClient({
                 <img src={totpQrDataUrl} alt="QR Code 2FA TOTP" className="h-40 w-40 rounded border bg-white p-1" />
                 <div className="flex-1 space-y-2 text-xs">
                   <div className="font-semibold text-slate-900 dark:text-slate-100">Simpan Recovery Codes (sekali pakai):</div>
-                  <div className="grid grid-cols-2 gap-1 font-mono-code text-[11px] bg-white p-2 rounded border">
+                  <div className="grid grid-cols-2 gap-1 font-mono-code text-[11px] bg-white p-2 rounded border border-slate-200 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200">
                     {backupCodes.map((c) => (
                       <span key={c}>{c}</span>
                     ))}
@@ -310,21 +429,36 @@ export function SettingsClient({
                     </td>
                     <td className="px-4 py-3 text-right">
                       {u.id !== currentUser.id && (
-                        <Button
-                          size="sm"
-                          variant={u.isActive ? "secondary" : "primary"}
-                          onClick={() => toggleUserActive(u)}
-                        >
-                          {u.isActive ? (
-                            <>
-                              <UserX className="h-3.5 w-3.5" /> Nonaktifkan
-                            </>
-                          ) : (
-                            <>
-                              <UserCheck className="h-3.5 w-3.5" /> Aktifkan
-                            </>
-                          )}
-                        </Button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setError(null);
+                              setResetPasswordVal("");
+                              setResetTarget(u);
+                            }}
+                            title="Reset Password Pengguna"
+                            aria-label={`Reset password ${u.email}`}
+                          >
+                            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> Reset Pass
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={u.isActive ? "secondary" : "primary"}
+                            onClick={() => toggleUserActive(u)}
+                          >
+                            {u.isActive ? (
+                              <>
+                                <UserX className="h-3.5 w-3.5" aria-hidden="true" /> Nonaktifkan
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="h-3.5 w-3.5" aria-hidden="true" /> Aktifkan
+                              </>
+                            )}
+                          </Button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -363,6 +497,39 @@ export function SettingsClient({
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setUserModalOpen(false)}>Batal</Button>
             <Button type="submit" disabled={saving}>{saving ? "Menyimpan..." : "Buat Pengguna"}</Button>
+          </div>
+        </form>
+      </Modal>
+      <Modal
+        open={Boolean(resetTarget)}
+        onClose={() => {
+          setResetTarget(null);
+          setResetPasswordVal("");
+          setError(null);
+        }}
+        title={resetTarget ? `Reset Password — ${resetTarget.email}` : "Reset Password"}
+        description="Password baru minimal 12 karakter. Semua sesi login aktif pengguna ini akan langsung dicabut."
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleAdminResetPassword} className="space-y-3">
+          <Field label="Password Baru (Min 12 karakter)" required>
+            <Input
+              type="password"
+              required
+              minLength={12}
+              value={resetPasswordVal}
+              onChange={(e) => setResetPasswordVal(e.target.value)}
+              placeholder="Minimal 12 karakter kuat"
+            />
+          </Field>
+          {error && <p className="text-xs text-red-600">{error}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setResetTarget(null)}>
+              Batal
+            </Button>
+            <Button type="submit" disabled={resetting}>
+              {resetting ? "Mereset..." : "Simpan Password Baru"}
+            </Button>
           </div>
         </form>
       </Modal>
