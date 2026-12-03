@@ -13,6 +13,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   serverExternalPackages: [
+    "@prisma/client",
+    ".prisma/client",
     "@node-rs/argon2",
     "@react-pdf/renderer",
     "pdfkit",
