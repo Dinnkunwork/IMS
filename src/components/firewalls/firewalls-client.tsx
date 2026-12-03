@@ -9,6 +9,7 @@ import {
   Download,
   FileCode2,
   Network,
+  Pencil,
   Plus,
   Shield,
   Trash2,
@@ -201,6 +202,7 @@ export function FirewallsClient({
   // Modals
   const [fwModalOpen, setFwModalOpen] = useState(false);
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [vpnModalOpen, setVpnModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -228,7 +230,7 @@ export function FirewallsClient({
     managementUrl: "",
   });
 
-  const [ruleForm, setRuleForm] = useState({
+  const emptyRuleForm = () => ({
     name: "",
     chainOrType: "POLICY",
     sourceZone: "LAN",
@@ -244,6 +246,37 @@ export function FirewallsClient({
     reviewDueDate: "",
     applicationId: "",
   });
+
+  const [ruleForm, setRuleForm] = useState(emptyRuleForm);
+
+  function openCreateRule() {
+    setError(null);
+    setEditingRuleId(null);
+    setRuleForm(emptyRuleForm());
+    setRuleModalOpen(true);
+  }
+
+  function openEditRule(r: FirewallDetailData["rules"][number]) {
+    setError(null);
+    setEditingRuleId(r.id);
+    setRuleForm({
+      name: r.name,
+      chainOrType: r.chainOrType,
+      sourceZone: r.sourceZone || "",
+      sourceAddress: r.sourceAddress,
+      destZone: r.destZone || "",
+      destAddress: r.destAddress,
+      servicePort: r.servicePort,
+      action: r.action,
+      natEnabled: r.natEnabled,
+      natDetail: r.natDetail || "",
+      ticketNumber: r.ticketNumber || "",
+      businessReason: r.businessReason || "",
+      reviewDueDate: r.reviewDueDate ? r.reviewDueDate.slice(0, 10) : "",
+      applicationId: r.appLinks[0]?.application.id || "",
+    });
+    setRuleModalOpen(true);
+  }
 
   const [vpnForm, setVpnForm] = useState({
     name: "",
@@ -337,21 +370,30 @@ export function FirewallsClient({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/v1/firewalls/${detail.id}/rules`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...ruleForm,
-          reviewDueDate: ruleForm.reviewDueDate || null,
-          applicationIds: ruleForm.applicationId ? [ruleForm.applicationId] : [],
-        }),
-      });
+      const isEdit = Boolean(editingRuleId);
+      const res = await fetch(
+        isEdit
+          ? `/api/v1/firewalls/${detail.id}/rules/${editingRuleId}`
+          : `/api/v1/firewalls/${detail.id}/rules`,
+        {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...ruleForm,
+            reviewDueDate: ruleForm.reviewDueDate || null,
+            applicationIds: ruleForm.applicationId ? [ruleForm.applicationId] : [],
+          }),
+        }
+      );
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error?.message || "Gagal menambah rule.");
+        setError(json.error?.message || (isEdit ? "Gagal memperbarui rule." : "Gagal menambah rule."));
         return;
       }
       setRuleModalOpen(false);
+      setEditingRuleId(null);
+      setRuleForm(emptyRuleForm());
+      toast.success(isEdit ? `Rule "${ruleForm.name}" diperbarui.` : `Rule "${ruleForm.name}" ditambahkan.`);
       await fetchDetail(detail.id);
       router.refresh();
     } finally {
@@ -471,11 +513,11 @@ export function FirewallsClient({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <Shield className="h-5 w-5 text-slate-800" />
             Firewall Management &amp; Config Parser
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Inventaris unit HA, Interface/Zone, Policy/Rules, VPN Tunnels, arsip MinIO, dan parser otomatis FortiGate / MikroTik / WatchGuard Firebox.
           </p>
         </div>
@@ -504,8 +546,8 @@ export function FirewallsClient({
                   onClick={() => setSelectedId(fw.id)}
                   className={`w-full rounded-lg border p-3.5 text-left transition-colors cursor-pointer ${
                     active
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-200 bg-white hover:border-slate-300"
+                      ? "border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900"
+                      : "border-slate-200 bg-white text-slate-900 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-slate-700"
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -513,7 +555,7 @@ export function FirewallsClient({
                     <Badge tone={active ? "blue" : "neutral"}>{fw.vendor.replace("_", " ")}</Badge>
                   </div>
                   <div className="mt-1 text-sm font-semibold">{fw.asset.name}</div>
-                  <div className={`mt-1 text-[11px] ${active ? "text-slate-300" : "text-slate-500"}`}>
+                  <div className={`mt-1 text-[11px] ${active ? "text-slate-300 dark:text-slate-600" : "text-slate-500 dark:text-slate-400"}`}>
                     {fw._count.rules} rules • {fw._count.interfaces} ifaces • {fw._count.vpnTunnels} VPN
                   </div>
                 </button>
@@ -525,7 +567,7 @@ export function FirewallsClient({
         {/* Right Detail Tabs */}
         <div className="lg:col-span-9 space-y-4">
           {loading ? (
-            <Card className="p-8 text-center text-xs text-slate-500">Memuat data firewall...</Card>
+            <Card className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">Memuat data firewall...</Card>
           ) : !detail ? (
             <EmptyState
               title="Pilih Unit Firewall"
@@ -537,12 +579,12 @@ export function FirewallsClient({
               <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-slate-900">{detail.asset.name}</h2>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{detail.asset.name}</h2>
                     <Badge tone="blue">{VENDOR_LABELS[detail.vendor] || detail.vendor}</Badge>
                     <Badge tone="neutral">{detail.haMode.replace("_", " ")}</Badge>
                     <StatusBadge status={detail.asset.environment} />
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     Tag: <span className="font-mono-code">{detail.asset.assetTag}</span>
                     {detail.asset.model ? ` • ${detail.asset.model}` : ""}
                     {detail.asset.firmwareVersion ? ` • FW: ${detail.asset.firmwareVersion}` : ""}
@@ -554,8 +596,8 @@ export function FirewallsClient({
                     <Button size="sm" variant="secondary" onClick={() => setActiveTab("import")}>
                       <Upload className="h-3.5 w-3.5" /> Import Config
                     </Button>
-                    <Button size="sm" onClick={() => { setError(null); setRuleModalOpen(true); }}>
-                      <Plus className="h-3.5 w-3.5" /> Tambah Rule
+                    <Button size="sm" onClick={openCreateRule}>
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Tambah Rule
                     </Button>
                   </div>
                 )}
@@ -588,7 +630,7 @@ export function FirewallsClient({
                   </div>
                   <Card className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                         <tr>
                           <th className="px-3 py-2.5 font-semibold"># / Nama Rule</th>
                           <th className="px-3 py-2.5 font-semibold">Source → Destination</th>
@@ -598,7 +640,7 @@ export function FirewallsClient({
                           {canWrite && <th className="px-3 py-2.5 text-right font-semibold">Aksi</th>}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {filteredRules.length === 0 ? (
                           <tr>
                             <td colSpan={6} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
@@ -667,17 +709,28 @@ export function FirewallsClient({
                                 </td>
                                 {canWrite && (
                                   <td className="px-3 py-2.5 text-right">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setConfirmDelete({ type: "rule", id: r.id, label: r.name })
-                                      }
-                                      className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
-                                      title="Hapus Rule"
-                                      aria-label={`Hapus firewall rule ${r.name}`}
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </button>
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditRule(r)}
+                                        className={`rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 ${FOCUS_RING_CLASS}`}
+                                        title="Edit Rule"
+                                        aria-label={`Edit firewall rule ${r.name}`}
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setConfirmDelete({ type: "rule", id: r.id, label: r.name })
+                                        }
+                                        className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                                        title="Hapus Rule"
+                                        aria-label={`Hapus firewall rule ${r.name}`}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                      </button>
+                                    </div>
                                   </td>
                                 )}
                               </tr>
@@ -694,7 +747,7 @@ export function FirewallsClient({
               {activeTab === "interfaces" && (
                 <Card className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                       <tr>
                         <th className="px-4 py-2.5 font-semibold">Interface</th>
                         <th className="px-4 py-2.5 font-semibold">Zone / Role</th>
@@ -704,7 +757,7 @@ export function FirewallsClient({
                         <th className="px-4 py-2.5 font-semibold">Deskripsi</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {detail.interfaces.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
@@ -714,7 +767,7 @@ export function FirewallsClient({
                       ) : (
                         detail.interfaces.map((iface) => (
                           <tr key={iface.id}>
-                            <td className="px-4 py-2.5 font-mono-code font-semibold text-slate-900">
+                            <td className="px-4 py-2.5 font-mono-code font-semibold text-slate-900 dark:text-slate-100">
                               <Network className="mr-1.5 inline h-3.5 w-3.5 text-slate-400" />
                               {iface.name}
                             </td>
@@ -745,7 +798,7 @@ export function FirewallsClient({
                   )}
                   <Card className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                         <tr>
                           <th className="px-4 py-2.5 font-semibold">Nama Tunnel</th>
                           <th className="px-4 py-2.5 font-semibold">Tipe</th>
@@ -755,7 +808,7 @@ export function FirewallsClient({
                           {canWrite && <th className="px-4 py-2.5 text-right font-semibold">Aksi</th>}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {detail.vpnTunnels.length === 0 ? (
                           <tr>
                             <td colSpan={6} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
@@ -765,7 +818,7 @@ export function FirewallsClient({
                         ) : (
                           detail.vpnTunnels.map((v) => (
                             <tr key={v.id}>
-                              <td className="px-4 py-2.5 font-semibold text-slate-900">{v.name}</td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">{v.name}</td>
                               <td className="px-4 py-2.5"><Badge tone="blue">{v.vpnType}</Badge></td>
                               <td className="px-4 py-2.5 font-mono-code text-[11px]">
                                 {v.localGateway || "—"} → {v.remoteGateway || "—"}
@@ -773,7 +826,7 @@ export function FirewallsClient({
                               <td className="px-4 py-2.5 font-mono-code text-[11px]">
                                 {v.localSubnets || "—"} ↔ {v.remoteSubnets || "—"}
                               </td>
-                              <td className="px-4 py-2.5 text-slate-600">{v.encryptionInfo || "—"}</td>
+                              <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400">{v.encryptionInfo || "—"}</td>
                               {canWrite && (
                                 <td className="px-4 py-2.5 text-right">
                                   <button
@@ -802,19 +855,19 @@ export function FirewallsClient({
               {activeTab === "import" && (
                 <Card className="p-5 space-y-4">
                   <div className="flex items-start gap-2.5">
-                    <FileCode2 className="h-5 w-5 text-slate-700 mt-0.5" />
+                    <FileCode2 className="h-5 w-5 text-slate-700 dark:text-slate-300 mt-0.5" />
                     <div>
-                      <h3 className="text-sm font-bold text-slate-900">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         Import &amp; Dry-Run Diff Config Parser
                       </h3>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         Mendukung FortiGate (<code>.conf</code>), MikroTik (<code>.rsc</code>), dan WatchGuard Firebox (<code>.xml</code>). Secret/PSK vendor otomatis diabaikan; catatan ticket &amp; alasan bisnis yang sudah ada di IMS tetap dipertahankan saat merge.
                       </p>
                     </div>
                   </div>
 
                   {!canWrite ? (
-                    <p className="text-xs text-slate-500">Hanya Super Admin / Infra Engineer yang dapat melakukan import konfigurasi.</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Hanya Super Admin / Infra Engineer yang dapat melakukan import konfigurasi.</p>
                   ) : (
                     <>
                       <div className="grid gap-3 md:grid-cols-3">
@@ -847,7 +900,7 @@ export function FirewallsClient({
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <label className="flex items-center gap-2 text-xs text-slate-700">
+                        <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                           <input
                             type="checkbox"
                             checked={removeMissing}
@@ -878,7 +931,7 @@ export function FirewallsClient({
                       )}
 
                       {previewData && (
-                        <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                        <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 p-4">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="text-xs">
                               <strong>Terdeteksi:</strong> {previewData.vendor}
@@ -905,14 +958,14 @@ export function FirewallsClient({
 
                           <div className="max-h-64 overflow-auto rounded border border-slate-200 bg-white">
                             <table className="w-full text-left text-[11px]">
-                              <thead className="bg-slate-100 text-slate-600 sticky top-0">
+                              <thead className="bg-slate-100 text-slate-600 dark:text-slate-400 sticky top-0">
                                 <tr>
                                   <th className="px-3 py-1.5">Diff</th>
                                   <th className="px-3 py-1.5">ID / Nama</th>
                                   <th className="px-3 py-1.5">Detail</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-slate-100">
+                              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {previewData.ruleDiffs.slice(0, 100).map((d, i) => (
                                   <tr key={`${d.externalRuleId}-${i}`}>
                                     <td className="px-3 py-1.5">
@@ -930,13 +983,13 @@ export function FirewallsClient({
                                         {d.status}
                                       </Badge>
                                     </td>
-                                    <td className="px-3 py-1.5 font-medium text-slate-900">
+                                    <td className="px-3 py-1.5 font-medium text-slate-900 dark:text-slate-100">
                                       <span className="font-mono-code text-slate-500 dark:text-slate-400 mr-1.5">
                                         {d.externalRuleId}
                                       </span>
                                       {d.name}
                                     </td>
-                                    <td className="px-3 py-1.5 font-mono-code text-slate-600">
+                                    <td className="px-3 py-1.5 font-mono-code text-slate-600 dark:text-slate-400">
                                       {d.changedFields?.length
                                         ? `Berubah: ${d.changedFields.join(", ")}`
                                         : d.incoming
@@ -967,7 +1020,7 @@ export function FirewallsClient({
               {activeTab === "backups" && (
                 <Card className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                       <tr>
                         <th className="px-4 py-2.5 font-semibold">File Config</th>
                         <th className="px-4 py-2.5 font-semibold">SHA-256 Checksum</th>
@@ -976,7 +1029,7 @@ export function FirewallsClient({
                         {canDownloadBackup && <th className="px-4 py-2.5 text-right font-semibold">Download</th>}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {detail.configBackups.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
@@ -987,7 +1040,7 @@ export function FirewallsClient({
                         detail.configBackups.map((b) => (
                           <tr key={b.id}>
                             <td className="px-4 py-2.5">
-                              <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                              <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                                 <Archive className="h-3.5 w-3.5 text-slate-400" />
                                 {b.fileName}
                               </div>
@@ -999,7 +1052,7 @@ export function FirewallsClient({
                               {b.sha256Checksum.slice(0, 16)}…
                             </td>
                             <td className="px-4 py-2.5 font-mono-code">{b.importedRules}</td>
-                            <td className="px-4 py-2.5 text-slate-600">
+                            <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400">
                               <div>{b.uploadedBy.name}</div>
                               <div className="text-[11px] text-slate-500 dark:text-slate-400">{formatDateTimeId(b.createdAt)}</div>
                             </td>
@@ -1075,8 +1128,16 @@ export function FirewallsClient({
         </form>
       </Modal>
 
-      {/* Modal Tambah Rule Manual */}
-      <Modal open={ruleModalOpen} onClose={() => setRuleModalOpen(false)} title="Tambah Firewall Rule Manual" maxWidth="max-w-xl">
+      {/* Modal Tambah / Edit Rule Manual */}
+      <Modal
+        open={ruleModalOpen}
+        onClose={() => {
+          setRuleModalOpen(false);
+          setEditingRuleId(null);
+        }}
+        title={editingRuleId ? `Edit Firewall Rule — ${ruleForm.name}` : "Tambah Firewall Rule Manual"}
+        maxWidth="max-w-xl"
+      >
         <form onSubmit={submitRule} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Nama Rule" required>

@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { formatDateId } from "@/lib/utils";
 import {
   Badge,
@@ -59,25 +59,64 @@ export interface LicenseRow {
   asset: { id: string; assetTag: string; name: string } | null;
 }
 
+const INITIAL_ASSET_FORM = {
+  assetTag: "",
+  name: "",
+  hostname: "",
+  category: "PHYSICAL_SERVER",
+  status: "ACTIVE",
+  environment: "PRODUCTION",
+  vendor: "",
+  model: "",
+  serialNumber: "",
+  siteId: "",
+  rackId: "",
+  uStart: "",
+  uHeight: "2",
+  warrantyExpiry: "",
+  eolDate: "",
+  picName: "",
+  department: "",
+  cpuModel: "",
+  cpuCoresTotal: "",
+  ramTotalGb: "",
+  storageTotalGb: "",
+  hypervisorType: "Proxmox VE",
+  mgmtInterface: "iDRAC",
+};
+
+const INITIAL_LICENSE_FORM = {
+  name: "",
+  vendor: "",
+  licenseType: "Subscription",
+  quantity: "1",
+  assetId: "",
+  expiryDate: "",
+  poNumber: "",
+};
+
 export function AssetsClient({
   assets,
   licenses,
   sites,
   racks,
   canWrite,
+  initialSearch = "",
 }: {
   assets: AssetRow[];
   licenses: LicenseRow[];
   sites: Array<{ id: string; code: string; name: string }>;
   racks: Array<{ id: string; siteId: string; code: string; name: string; totalUnits: number }>;
   canWrite: boolean;
+  initialSearch?: string;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [tab, setTab] = useState<"assets" | "licenses">("assets");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [categoryFilter, setCategoryFilter] = useState("");
   const [assetModalOpen, setAssetModalOpen] = useState(false);
+  const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,41 +127,46 @@ export function AssetsClient({
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const [form, setForm] = useState({
-    assetTag: "",
-    name: "",
-    hostname: "",
-    category: "PHYSICAL_SERVER",
-    status: "ACTIVE",
-    environment: "PRODUCTION",
-    vendor: "",
-    model: "",
-    serialNumber: "",
-    siteId: "",
-    rackId: "",
-    uStart: "",
-    uHeight: "2",
-    warrantyExpiry: "",
-    eolDate: "",
-    picName: "",
-    department: "",
-    cpuModel: "",
-    cpuCoresTotal: "",
-    ramTotalGb: "",
-    storageTotalGb: "",
-    hypervisorType: "Proxmox VE",
-    mgmtInterface: "iDRAC",
-  });
+  const [form, setForm] = useState(INITIAL_ASSET_FORM);
+  const [licForm, setLicForm] = useState(INITIAL_LICENSE_FORM);
 
-  const [licForm, setLicForm] = useState({
-    name: "",
-    vendor: "",
-    licenseType: "Subscription",
-    quantity: "1",
-    assetId: "",
-    expiryDate: "",
-    poNumber: "",
-  });
+  function openCreateAsset() {
+    setError(null);
+    setEditingAssetId(null);
+    setForm(INITIAL_ASSET_FORM);
+    setAssetModalOpen(true);
+  }
+
+  function openEditAsset(a: AssetRow) {
+    setError(null);
+    setEditingAssetId(a.id);
+    setForm({
+      assetTag: a.assetTag,
+      name: a.name,
+      hostname: a.hostname || "",
+      category: a.category,
+      status: a.status,
+      environment: a.environment,
+      vendor: a.vendor || "",
+      model: a.model || "",
+      serialNumber: a.serialNumber || "",
+      siteId: a.site?.id || "",
+      rackId: a.rack?.id || "",
+      uStart: a.uStart != null ? String(a.uStart) : "",
+      uHeight: a.uHeight != null ? String(a.uHeight) : "2",
+      warrantyExpiry: a.warrantyExpiry ? a.warrantyExpiry.slice(0, 10) : "",
+      eolDate: a.eolDate ? a.eolDate.slice(0, 10) : "",
+      picName: a.picName || "",
+      department: "",
+      cpuModel: "",
+      cpuCoresTotal: a.physicalServer?.cpuCoresTotal != null ? String(a.physicalServer.cpuCoresTotal) : "",
+      ramTotalGb: a.physicalServer?.ramTotalGb != null ? String(a.physicalServer.ramTotalGb) : "",
+      storageTotalGb: a.physicalServer?.storageTotalGb != null ? String(a.physicalServer.storageTotalGb) : "",
+      hypervisorType: a.physicalServer?.hypervisorType || "Proxmox VE",
+      mgmtInterface: "iDRAC",
+    });
+    setAssetModalOpen(true);
+  }
 
   const filteredAssets = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -180,17 +224,21 @@ export function AssetsClient({
             }
           : {}),
       };
-      const res = await fetch("/api/v1/assets", {
-        method: "POST",
+      const isEdit = Boolean(editingAssetId);
+      const res = await fetch(isEdit ? `/api/v1/assets/${editingAssetId}` : "/api/v1/assets", {
+        method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error?.message || "Gagal menambah aset.");
+        setError(json.error?.message || (isEdit ? "Gagal memperbarui aset." : "Gagal menambah aset."));
         return;
       }
       setAssetModalOpen(false);
+      setEditingAssetId(null);
+      setForm(INITIAL_ASSET_FORM);
+      toast.success(isEdit ? `Aset ${form.assetTag} berhasil diperbarui.` : `Aset ${form.assetTag} berhasil ditambahkan.`);
       router.refresh();
     } finally {
       setSaving(false);
@@ -218,6 +266,8 @@ export function AssetsClient({
         return;
       }
       setLicenseModalOpen(false);
+      setLicForm(INITIAL_LICENSE_FORM);
+      toast.success(`Lisensi "${licForm.name}" berhasil ditambahkan.`);
       router.refresh();
     } finally {
       setSaving(false);
@@ -253,20 +303,27 @@ export function AssetsClient({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Aset Infrastruktur &amp; Lisensi
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Inventaris Physical Server, Firewall, Switch, Router, Storage, UPS, beserta lifecycle &amp; lisensi.
           </p>
         </div>
         {canWrite && (
           <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={() => { setError(null); setLicenseModalOpen(true); }}>
-              <Plus className="h-4 w-4" /> Tambah Lisensi
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setError(null);
+                setLicForm(INITIAL_LICENSE_FORM);
+                setLicenseModalOpen(true);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" /> Tambah Lisensi
             </Button>
-            <Button onClick={() => { setError(null); setAssetModalOpen(true); }}>
-              <Plus className="h-4 w-4" /> Tambah Aset
+            <Button onClick={openCreateAsset}>
+              <Plus className="h-4 w-4" aria-hidden="true" /> Tambah Aset
             </Button>
           </div>
         )}
@@ -322,7 +379,7 @@ export function AssetsClient({
           ) : (
             <Card className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Asset Tag / Nama</th>
                     <th className="px-4 py-3 font-semibold">Kategori</th>
@@ -334,12 +391,12 @@ export function AssetsClient({
                     {canWrite && <th className="px-4 py-3 text-right font-semibold">Aksi</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredAssets.map((a) => (
-                    <tr key={a.id} className="hover:bg-slate-50/70">
+                    <tr key={a.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                       <td className="px-4 py-3">
-                        <div className="font-mono-code font-semibold text-slate-900">{a.assetTag}</div>
-                        <div className="font-medium text-slate-800">{a.name}</div>
+                        <div className="font-mono-code font-semibold text-slate-900 dark:text-slate-100">{a.assetTag}</div>
+                        <div className="font-medium text-slate-800 dark:text-slate-200">{a.name}</div>
                         <div className="text-[11px] text-slate-500">
                           {[a.vendor, a.model, a.serialNumber ? `SN: ${a.serialNumber}` : null]
                             .filter(Boolean)
@@ -350,7 +407,7 @@ export function AssetsClient({
                         <Badge tone="neutral">{a.category.replaceAll("_", " ")}</Badge>
                         <div className="mt-1"><StatusBadge status={a.environment} /></div>
                       </td>
-                      <td className="px-4 py-3 text-slate-700">
+                      <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
                         {a.site ? `${a.site.code}` : "—"}
                         {a.rack && (
                           <div className="font-mono-code text-[11px] text-slate-500">
@@ -392,21 +449,32 @@ export function AssetsClient({
                       <td className="px-4 py-3"><StatusBadge status={a.status} /></td>
                       {canWrite && (
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmDelete({
-                                type: "asset",
-                                id: a.id,
-                                label: `${a.assetTag} (${a.name})`,
-                              })
-                            }
-                            className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
-                            title="Hapus Aset"
-                            aria-label={`Hapus aset ${a.assetTag} ${a.name}`}
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditAsset(a)}
+                              className={`rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 ${FOCUS_RING_CLASS}`}
+                              title="Edit Aset"
+                              aria-label={`Edit aset ${a.assetTag} ${a.name}`}
+                            >
+                              <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmDelete({
+                                  type: "asset",
+                                  id: a.id,
+                                  label: `${a.assetTag} (${a.name})`,
+                                })
+                              }
+                              className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                              title="Hapus Aset"
+                              aria-label={`Hapus aset ${a.assetTag} ${a.name}`}
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -427,7 +495,7 @@ export function AssetsClient({
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Nama Lisensi</th>
                   <th className="px-4 py-3 font-semibold">Vendor &amp; Tipe</th>
@@ -437,13 +505,13 @@ export function AssetsClient({
                   {canWrite && <th className="px-4 py-3 text-right font-semibold">Aksi</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {licenses.map((l) => (
                   <tr key={l.id}>
-                    <td className="px-4 py-3 font-medium text-slate-900">{l.name}</td>
-                    <td className="px-4 py-3 text-slate-600">{l.vendor} • {l.licenseType || "—"}</td>
+                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">{l.name}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{l.vendor} • {l.licenseType || "—"}</td>
                     <td className="px-4 py-3 font-mono-code">{l.quantity}</td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                       {l.asset ? `${l.asset.assetTag} — ${l.asset.name}` : "—"}
                     </td>
                     <td className="px-4 py-3 font-mono-code">{formatDateId(l.expiryDate)}</td>
@@ -470,11 +538,14 @@ export function AssetsClient({
         </Card>
       )}
 
-      {/* Modal Tambah Aset */}
+      {/* Modal Tambah / Edit Aset */}
       <Modal
         open={assetModalOpen}
-        onClose={() => setAssetModalOpen(false)}
-        title="Tambah Aset Infrastruktur"
+        onClose={() => {
+          setAssetModalOpen(false);
+          setEditingAssetId(null);
+        }}
+        title={editingAssetId ? `Edit Aset — ${form.assetTag}` : "Tambah Aset Infrastruktur"}
         description="Catat perangkat fisik, penempatan rack U, dan lifecycle garansi/EOL."
         maxWidth="max-w-2xl"
       >
@@ -539,8 +610,8 @@ export function AssetsClient({
           </div>
 
           {form.category === "PHYSICAL_SERVER" && (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3">
-              <div className="text-xs font-semibold text-slate-800">Spesifikasi Physical Server</div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 p-3 space-y-3">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">Spesifikasi Physical Server</div>
               <div className="grid grid-cols-3 gap-3">
                 <Field label="Total CPU Cores">
                   <Input type="number" value={form.cpuCoresTotal} onChange={(e) => setForm({ ...form, cpuCoresTotal: e.target.value })} placeholder="64" />

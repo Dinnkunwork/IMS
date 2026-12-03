@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
@@ -41,21 +41,24 @@ export function VmsClient({
   vms,
   physicalHosts,
   canWrite,
+  initialSearch = "",
 }: {
   vms: VmRow[];
   physicalHosts: Array<{ id: string; assetTag: string; name: string }>;
   canWrite: boolean;
+  initialSearch?: string;
 }) {
   const router = useRouter();
   const toast = useToast();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingVmId, setEditingVmId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [form, setForm] = useState({
+  const emptyForm = () => ({
     name: "",
     hostname: "",
     hostAssetId: physicalHosts[0]?.id ?? "",
@@ -70,6 +73,36 @@ export function VmsClient({
     backupPolicy: "",
     picName: "",
   });
+
+  const [form, setForm] = useState(emptyForm);
+
+  function openCreateVm() {
+    setError(null);
+    setEditingVmId(null);
+    setForm(emptyForm());
+    setModalOpen(true);
+  }
+
+  function openEditVm(v: VmRow) {
+    setError(null);
+    setEditingVmId(v.id);
+    setForm({
+      name: v.name,
+      hostname: v.hostname || "",
+      hostAssetId: v.hostAsset?.id || "",
+      hypervisorVmId: v.hypervisorVmId || "",
+      status: v.status,
+      environment: v.environment,
+      osName: v.osName || "",
+      osVersion: v.osVersion || "",
+      vcpu: String(v.vcpu),
+      ramGb: String(v.ramGb),
+      diskGb: String(v.diskGb),
+      backupPolicy: v.backupPolicy || "",
+      picName: v.picName || "",
+    });
+    setModalOpen(true);
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -88,8 +121,9 @@ export function VmsClient({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch("/api/v1/vms", {
-        method: "POST",
+      const isEdit = Boolean(editingVmId);
+      const res = await fetch(isEdit ? `/api/v1/vms/${editingVmId}` : "/api/v1/vms", {
+        method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
@@ -101,10 +135,13 @@ export function VmsClient({
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error?.message || "Gagal menambah VM.");
+        setError(json.error?.message || (isEdit ? "Gagal memperbarui VM." : "Gagal menambah VM."));
         return;
       }
       setModalOpen(false);
+      setEditingVmId(null);
+      setForm(emptyForm());
+      toast.success(isEdit ? `VM "${form.name}" berhasil diperbarui.` : `VM "${form.name}" berhasil ditambahkan.`);
       router.refresh();
     } finally {
       setSaving(false);
@@ -132,14 +169,14 @@ export function VmsClient({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">VM Server</h1>
-          <p className="text-xs text-slate-500">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">VM Server</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Inventaris virtual machine, alokasi vCPU/RAM/Disk, relasi Physical Host, IP, dan Aplikasi.
           </p>
         </div>
         {canWrite && (
-          <Button onClick={() => { setError(null); setModalOpen(true); }}>
-            <Plus className="h-4 w-4" /> Tambah VM
+          <Button onClick={openCreateVm}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> Tambah VM
           </Button>
         )}
       </div>
@@ -161,7 +198,7 @@ export function VmsClient({
       ) : (
         <Card className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
               <tr>
                 <th className="px-4 py-3 font-semibold">VM / Hostname</th>
                 <th className="px-4 py-3 font-semibold">Physical Host</th>
@@ -172,16 +209,16 @@ export function VmsClient({
                 {canWrite && <th className="px-4 py-3 text-right font-semibold">Aksi</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.map((v) => (
-                <tr key={v.id} className="hover:bg-slate-50/70">
+                <tr key={v.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                   <td className="px-4 py-3">
-                    <div className="font-semibold text-slate-900">{v.name}</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100">{v.name}</div>
                     <div className="font-mono-code text-[11px] text-slate-500">
                       {v.hostname || "—"} {v.hypervisorVmId ? `(#${v.hypervisorVmId})` : ""}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-slate-700">
+                  <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
                     {v.hostAsset ? (
                       <div>
                         <div className="font-medium">{v.hostAsset.name}</div>
@@ -227,15 +264,26 @@ export function VmsClient({
                   </td>
                   {canWrite && (
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete({ id: v.id, name: v.name })}
-                        className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
-                        title="Hapus VM"
-                        aria-label={`Hapus VM ${v.name}`}
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditVm(v)}
+                          className={`rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 ${FOCUS_RING_CLASS}`}
+                          title="Edit VM"
+                          aria-label={`Edit VM ${v.name}`}
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete({ id: v.id, name: v.name })}
+                          className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                          title="Hapus VM"
+                          aria-label={`Hapus VM ${v.name}`}
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -245,7 +293,15 @@ export function VmsClient({
         </Card>
       )}
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Tambah VM Server" maxWidth="max-w-xl">
+      <Modal
+        open={modalOpen}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingVmId(null);
+        }}
+        title={editingVmId ? `Edit VM — ${form.name}` : "Tambah VM Server"}
+        maxWidth="max-w-xl"
+      >
         <form onSubmit={submitVm} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Nama VM" required>

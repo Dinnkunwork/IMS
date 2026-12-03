@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Plus, Server, Trash2 } from "lucide-react";
+import { Building2, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
@@ -82,10 +82,10 @@ function RackElevation({ rack }: { rack: RackRow }) {
     <Card className="p-4">
       <div className="mb-3 flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-bold text-slate-900">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             Rack Elevation — {rack.code} ({rack.name})
           </h3>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Site: {rack.site.code} • Kapasitas: {usedU}/{rack.totalUnits}U terpakai ({utilPct}%)
             {rack.powerCapKw ? ` • Daya: ${rack.powerCapKw} kW` : ""}
           </p>
@@ -133,7 +133,7 @@ function RackElevation({ rack }: { rack: RackRow }) {
                 <span className="w-9 shrink-0 text-right font-mono-code text-[10px] text-slate-500">
                   U{u}
                 </span>
-                <div className="h-5 flex-1 rounded-xs border border-slate-800/80 bg-slate-900/60 px-2 text-[10px] leading-5 text-slate-600">
+                <div className="h-5 flex-1 rounded-xs border border-slate-800/80 bg-slate-900/60 px-2 text-[10px] leading-5 text-slate-600 dark:text-slate-400">
                   — kosong —
                 </div>
               </div>
@@ -158,6 +158,7 @@ export function SitesRacksClient({
   const toast = useToast();
   const [selectedRackId, setSelectedRackId] = useState<string>(racks[0]?.id ?? "");
   const [siteModalOpen, setSiteModalOpen] = useState(false);
+  const [editingSiteId, setEditingSiteId] = useState<string | null>(null);
   const [rackModalOpen, setRackModalOpen] = useState(false);
   const [confirmDeleteSite, setConfirmDeleteSite] = useState<{ id: string; name: string } | null>(
     null
@@ -191,18 +192,21 @@ export function SitesRacksClient({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch("/api/v1/sites", {
-        method: "POST",
+      const isEdit = Boolean(editingSiteId);
+      const res = await fetch(isEdit ? `/api/v1/sites/${editingSiteId}` : "/api/v1/sites", {
+        method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(siteForm),
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error?.message || "Gagal menambah site.");
+        setError(json.error?.message || (isEdit ? "Gagal memperbarui site." : "Gagal menambah site."));
         return;
       }
       setSiteModalOpen(false);
+      setEditingSiteId(null);
       setSiteForm({ code: "", name: "", type: "ON_PREMISE_DC", address: "", picName: "", picContact: "" });
+      toast.success(isEdit ? `Site "${siteForm.name}" diperbarui.` : `Site "${siteForm.name}" ditambahkan.`);
       router.refresh();
     } finally {
       setSaving(false);
@@ -258,10 +262,10 @@ export function SitesRacksClient({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Site / Data Center &amp; Rack Elevation
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Pemetaan lokasi fisik, kapasitas rack U, dan visualisasi perangkat terpasang.
           </p>
         </div>
@@ -300,29 +304,52 @@ export function SitesRacksClient({
                 <div className="flex items-center gap-2">
                   <Building2 className="h-4 w-4 text-slate-500" />
                   <div>
-                    <span className="font-mono-code text-xs font-bold text-slate-900">
+                    <span className="font-mono-code text-xs font-bold text-slate-900 dark:text-slate-100">
                       {site.code}
                     </span>
-                    <h3 className="text-sm font-semibold text-slate-900">{site.name}</h3>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{site.name}</h3>
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
                   <Badge tone="blue">{site.type.replaceAll("_", " ")}</Badge>
                   {canWrite && (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteSite({ id: site.id, name: site.name })}
-                      className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
-                      title="Hapus Site"
-                      aria-label={`Hapus site ${site.code} ${site.name}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setEditingSiteId(site.id);
+                          setSiteForm({
+                            code: site.code,
+                            name: site.name,
+                            type: site.type,
+                            address: site.address || "",
+                            picName: site.picName || "",
+                            picContact: site.picContact || "",
+                          });
+                          setSiteModalOpen(true);
+                        }}
+                        className={`rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 ${FOCUS_RING_CLASS}`}
+                        title="Edit Site"
+                        aria-label={`Edit site ${site.code} ${site.name}`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteSite({ id: site.id, name: site.name })}
+                        className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                        title="Hapus Site"
+                        aria-label={`Hapus site ${site.code} ${site.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
-              {site.address && <p className="mt-2 text-xs text-slate-500">{site.address}</p>}
-              <div className="mt-3 flex items-center gap-4 border-t border-slate-100 pt-2.5 text-xs text-slate-600">
+              {site.address && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{site.address}</p>}
+              <div className="mt-3 flex items-center gap-4 border-t border-slate-100 dark:border-slate-800 pt-2.5 text-xs text-slate-600 dark:text-slate-400">
                 <span><strong>{site._count.racks}</strong> Rack</span>
                 <span><strong>{site._count.assets}</strong> Aset</span>
                 <span><strong>{site._count.subnets}</strong> Subnet</span>
@@ -335,7 +362,7 @@ export function SitesRacksClient({
       {/* Racks & Elevation */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">Daftar Rack ({racks.length})</h2>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Daftar Rack ({racks.length})</h2>
           {racks.length === 0 ? (
             <EmptyState
               title="Belum ada Rack"
@@ -351,21 +378,21 @@ export function SitesRacksClient({
                   onClick={() => setSelectedRackId(r.id)}
                   className={`w-full rounded-lg border p-3.5 text-left transition-colors cursor-pointer ${
                     active
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-200 bg-white hover:border-slate-300"
+                      ? "border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900"
+                      : "border-slate-200 bg-white text-slate-900 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-slate-700"
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono-code text-xs font-bold">
                       {r.site.code} / {r.code}
                     </span>
-                    <span className={`text-xs ${active ? "text-slate-300" : "text-slate-500"}`}>
+                    <span className={`text-xs ${active ? "text-slate-300 dark:text-slate-600" : "text-slate-500 dark:text-slate-400"}`}>
                       {r.totalUnits}U • {r.assets.length} perangkat
                     </span>
                   </div>
                   <div className="mt-0.5 text-sm font-semibold">{r.name}</div>
                   {r.locationRow && (
-                    <div className={`mt-1 text-xs ${active ? "text-slate-300" : "text-slate-500"}`}>
+                    <div className={`mt-1 text-xs ${active ? "text-slate-300 dark:text-slate-600" : "text-slate-500 dark:text-slate-400"}`}>
                       {r.locationRow}
                     </div>
                   )}
@@ -388,11 +415,11 @@ export function SitesRacksClient({
                     {selectedRack.assets.map((a) => (
                       <div key={a.id} className="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0">
                         <div>
-                          <span className="font-semibold text-slate-900">{a.name}</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">{a.name}</span>
                           <span className="ml-2 font-mono-code text-slate-500">{a.assetTag}</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono-code text-slate-600">
+                          <span className="font-mono-code text-slate-600 dark:text-slate-400">
                             {a.uStart ? `U${a.uStart} (${a.uHeight || 1}U)` : "Unmounted"}
                           </span>
                           <StatusBadge status={a.status} />
@@ -413,7 +440,14 @@ export function SitesRacksClient({
       </div>
 
       {/* Modal Site */}
-      <Modal open={siteModalOpen} onClose={() => setSiteModalOpen(false)} title="Tambah Site / Data Center">
+      <Modal
+        open={siteModalOpen}
+        onClose={() => {
+          setSiteModalOpen(false);
+          setEditingSiteId(null);
+        }}
+        title={editingSiteId ? `Edit Site — ${siteForm.code}` : "Tambah Site / Data Center"}
+      >
         <form onSubmit={submitSite} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Kode Site" required>

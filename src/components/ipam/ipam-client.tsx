@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Network, Plus, Trash2 } from "lucide-react";
+import { Network, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
@@ -92,6 +92,7 @@ export function IpamClient({
   assets,
   vms,
   canWrite,
+  initialSubnetId,
 }: {
   vlans: VlanRow[];
   subnets: SubnetRow[];
@@ -99,11 +100,16 @@ export function IpamClient({
   assets: Array<{ id: string; assetTag: string; name: string }>;
   vms: Array<{ id: string; name: string }>;
   canWrite: boolean;
+  initialSubnetId?: string;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [tab, setTab] = useState<"subnets" | "vlans">("subnets");
-  const [selectedSubnetId, setSelectedSubnetId] = useState<string>(subnets[0]?.id ?? "");
+  const [selectedSubnetId, setSelectedSubnetId] = useState<string>(
+    initialSubnetId && subnets.some((s) => s.id === initialSubnetId)
+      ? initialSubnetId
+      : (subnets[0]?.id ?? "")
+  );
   const [subnetDetail, setSubnetDetail] = useState<SubnetDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [confirmRelease, setConfirmRelease] = useState<{ id: string; ip: string } | null>(null);
@@ -112,6 +118,7 @@ export function IpamClient({
   const [vlanModalOpen, setVlanModalOpen] = useState(false);
   const [subnetModalOpen, setSubnetModalOpen] = useState(false);
   const [ipModalOpen, setIpModalOpen] = useState(false);
+  const [editingAllocId, setEditingAllocId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -190,6 +197,8 @@ export function IpamClient({
         return;
       }
       setVlanModalOpen(false);
+      setVlanForm({ siteId: "", vlanNumber: "10", name: "", description: "" });
+      toast.success(`VLAN ${vlanForm.vlanNumber} berhasil ditambahkan.`);
       router.refresh();
     } finally {
       setSaving(false);
@@ -217,7 +226,18 @@ export function IpamClient({
         return;
       }
       setSubnetModalOpen(false);
+      setSubnetForm({
+        siteId: "",
+        vlanId: "",
+        cidr: "",
+        name: "",
+        gateway: "",
+        dnsServers: "",
+        dhcpRange: "",
+        environment: "PRODUCTION",
+      });
       setSelectedSubnetId(json.data.id);
+      toast.success(`Subnet ${subnetForm.cidr} berhasil ditambahkan.`);
       router.refresh();
     } finally {
       setSaving(false);
@@ -229,27 +249,32 @@ export function IpamClient({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch("/api/v1/ipam/allocations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subnetId: ipForm.subnetId || selectedSubnetId,
-          ipAddress: ipForm.ipAddress,
-          status: ipForm.status,
-          role: ipForm.role,
-          interfaceName: ipForm.interfaceName || null,
-          dnsName: ipForm.dnsName || null,
-          description: ipForm.description || null,
-          assetId: ipForm.ownerType === "asset" ? ipForm.assetId || null : null,
-          vmId: ipForm.ownerType === "vm" ? ipForm.vmId || null : null,
-        }),
-      });
+      const isEdit = Boolean(editingAllocId);
+      const res = await fetch(
+        isEdit ? `/api/v1/ipam/allocations/${editingAllocId}` : "/api/v1/ipam/allocations",
+        {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(isEdit ? {} : { subnetId: ipForm.subnetId || selectedSubnetId, ipAddress: ipForm.ipAddress }),
+            status: ipForm.status,
+            role: ipForm.role,
+            interfaceName: ipForm.interfaceName || null,
+            dnsName: ipForm.dnsName || null,
+            description: ipForm.description || null,
+            assetId: ipForm.ownerType === "asset" ? ipForm.assetId || null : null,
+            vmId: ipForm.ownerType === "vm" ? ipForm.vmId || null : null,
+          }),
+        }
+      );
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error?.message || "Gagal mengalokasikan IP.");
+        setError(json.error?.message || (isEdit ? "Gagal memperbarui alokasi IP." : "Gagal mengalokasikan IP."));
         return;
       }
       setIpModalOpen(false);
+      setEditingAllocId(null);
+      toast.success(isEdit ? `Alokasi IP ${ipForm.ipAddress} diperbarui.` : `IP ${ipForm.ipAddress} berhasil dialokasikan.`);
       await fetchSubnetDetail(selectedSubnetId);
       router.refresh();
     } finally {
@@ -279,6 +304,7 @@ export function IpamClient({
 
   function openAllocateModal(prefillIp = "") {
     setError(null);
+    setEditingAllocId(null);
     setIpForm({
       subnetId: selectedSubnetId,
       ipAddress: prefillIp,
@@ -290,6 +316,24 @@ export function IpamClient({
       ownerType: "none",
       assetId: "",
       vmId: "",
+    });
+    setIpModalOpen(true);
+  }
+
+  function openEditAllocationModal(a: AllocationDetail) {
+    setError(null);
+    setEditingAllocId(a.id);
+    setIpForm({
+      subnetId: selectedSubnetId,
+      ipAddress: a.ipAddress,
+      status: a.status,
+      role: a.role,
+      interfaceName: a.interfaceName || "",
+      dnsName: a.dnsName || "",
+      description: a.description || "",
+      ownerType: a.asset ? "asset" : a.vm ? "vm" : "none",
+      assetId: a.asset?.id || "",
+      vmId: a.vm?.id || "",
     });
     setIpModalOpen(true);
   }
@@ -309,10 +353,10 @@ export function IpamClient({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             IPAM — VLAN, Subnet &amp; Alokasi IP
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Kalkulasi CIDR otomatis, anti-overlap subnet, deteksi konflik duplikat, dan multi-IP per aset/VM.
           </p>
         </div>
@@ -348,7 +392,7 @@ export function IpamClient({
         ) : (
           <Card className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3 font-semibold">VLAN ID</th>
                   <th className="px-4 py-3 font-semibold">Nama</th>
@@ -357,12 +401,12 @@ export function IpamClient({
                   <th className="px-4 py-3 font-semibold">Deskripsi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {vlans.map((v) => (
                   <tr key={v.id}>
-                    <td className="px-4 py-3 font-mono-code font-bold text-slate-900">VLAN {v.vlanNumber}</td>
-                    <td className="px-4 py-3 font-medium text-slate-800">{v.name}</td>
-                    <td className="px-4 py-3 text-slate-600">{v.site ? v.site.code : "Global"}</td>
+                    <td className="px-4 py-3 font-mono-code font-bold text-slate-900 dark:text-slate-100">VLAN {v.vlanNumber}</td>
+                    <td className="px-4 py-3 font-medium text-slate-800 dark:text-slate-200">{v.name}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{v.site ? v.site.code : "Global"}</td>
                     <td className="px-4 py-3 font-mono-code">{v._count.subnets}</td>
                     <td className="px-4 py-3 text-slate-500">{v.description || "—"}</td>
                   </tr>
@@ -390,18 +434,18 @@ export function IpamClient({
                     onClick={() => setSelectedSubnetId(s.id)}
                     className={`w-full rounded-lg border p-3.5 text-left transition-colors cursor-pointer ${
                       active
-                        ? "border-slate-900 bg-slate-900 text-white"
-                        : "border-slate-200 bg-white hover:border-slate-300"
+                        ? "border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900"
+                        : "border-slate-200 bg-white text-slate-900 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-slate-700"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono-code text-sm font-bold">{s.cidr}</span>
-                      <span className={`font-mono-code text-xs ${active ? "text-slate-300" : "text-slate-600"}`}>
+                      <span className={`font-mono-code text-xs ${active ? "text-slate-300" : "text-slate-600 dark:text-slate-400"}`}>
                         {s.utilizationPct}%
                       </span>
                     </div>
                     <div className="mt-0.5 text-xs font-medium">{s.name}</div>
-                    <div className={`mt-1 text-[11px] ${active ? "text-slate-300" : "text-slate-500"}`}>
+                    <div className={`mt-1 text-[11px] ${active ? "text-slate-300 dark:text-slate-600" : "text-slate-500 dark:text-slate-400"}`}>
                       {s.vlan ? `VLAN ${s.vlan.vlanNumber}` : "Tanpa VLAN"} • {s.allocatedCount}/{s.usableHosts} IP
                     </div>
                     <div className={`mt-2 h-1.5 w-full rounded-full ${active ? "bg-slate-700" : "bg-slate-100"}`}>
@@ -425,7 +469,7 @@ export function IpamClient({
           {/* Subnet Detail + IP Utilization Grid */}
           <div className="lg:col-span-8 space-y-4">
             {loadingDetail ? (
-              <Card className="p-8 text-center text-xs text-slate-500">Memuat detail subnet...</Card>
+              <Card className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">Memuat detail subnet...</Card>
             ) : !subnetDetail ? (
               <EmptyState
                 title="Pilih Subnet"
@@ -437,13 +481,13 @@ export function IpamClient({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
-                        <Network className="h-4 w-4 text-slate-600" />
-                        <h2 className="font-mono-code text-base font-bold text-slate-900">
+                        <Network className="h-4 w-4 text-slate-600 dark:text-slate-400" />
+                        <h2 className="font-mono-code text-base font-bold text-slate-900 dark:text-slate-100">
                           {subnetDetail.cidr}
                         </h2>
                         <StatusBadge status={subnetDetail.environment} />
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-600">
+                      <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                         {subnetDetail.name} • Range Usable:{" "}
                         <span className="font-mono-code">
                           {subnetDetail.cidrInfo.firstUsable} – {subnetDetail.cidrInfo.lastUsable}
@@ -462,7 +506,7 @@ export function IpamClient({
                   {gridIps.length > 0 && (
                     <div className="mt-4">
                       <div className="mb-2 flex items-center justify-between text-[11px] text-slate-500">
-                        <span className="font-semibold text-slate-700">
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">
                           IP Utilization Grid (Klik slot kosong untuk alokasi cepat)
                         </span>
                         <div className="flex items-center gap-3">
@@ -510,7 +554,7 @@ export function IpamClient({
                 {/* Allocations Table */}
                 <Card className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                       <tr>
                         <th className="px-4 py-2.5 font-semibold">IP Address</th>
                         <th className="px-4 py-2.5 font-semibold">Status &amp; Role</th>
@@ -519,7 +563,7 @@ export function IpamClient({
                         {canWrite && <th className="px-4 py-2.5 text-right font-semibold">Aksi</th>}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {subnetDetail.allocations.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
@@ -548,15 +592,26 @@ export function IpamClient({
                             </td>
                             {canWrite && (
                               <td className="px-4 py-2.5 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmRelease({ id: a.id, ip: a.ipAddress })}
-                                  className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
-                                  title="Lepaskan IP"
-                                  aria-label={`Lepaskan alokasi IP ${a.ipAddress}`}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditAllocationModal(a)}
+                                    className={`rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 ${FOCUS_RING_CLASS}`}
+                                    title="Edit Alokasi IP"
+                                    aria-label={`Edit alokasi IP ${a.ipAddress}`}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRelease({ id: a.id, ip: a.ipAddress })}
+                                    className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                                    title="Lepaskan IP"
+                                    aria-label={`Lepaskan alokasi IP ${a.ipAddress}`}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
                               </td>
                             )}
                           </tr>
@@ -649,12 +704,19 @@ export function IpamClient({
         </form>
       </Modal>
 
-      {/* Modal Alokasi IP */}
-      <Modal open={ipModalOpen} onClose={() => setIpModalOpen(false)} title="Alokasikan IP Address">
+      {/* Modal Alokasi / Edit IP */}
+      <Modal
+        open={ipModalOpen}
+        onClose={() => {
+          setIpModalOpen(false);
+          setEditingAllocId(null);
+        }}
+        title={editingAllocId ? `Edit Alokasi IP — ${ipForm.ipAddress}` : "Alokasikan IP Address"}
+      >
         <form onSubmit={submitIp} className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="IP Address" required>
-              <Input required value={ipForm.ipAddress} onChange={(e) => setIpForm({ ...ipForm, ipAddress: e.target.value })} placeholder="10.10.20.15" className="font-mono-code" />
+              <Input required disabled={Boolean(editingAllocId)} value={ipForm.ipAddress} onChange={(e) => setIpForm({ ...ipForm, ipAddress: e.target.value })} placeholder="10.10.20.15" className="font-mono-code" />
             </Field>
             <Field label="Status">
               <Select value={ipForm.status} onChange={(e) => setIpForm({ ...ipForm, status: e.target.value })}>
