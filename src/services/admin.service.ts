@@ -47,13 +47,6 @@ export async function createUser(
         department: data.department ?? null,
         isActive: true,
         emailVerified: true,
-        accounts: {
-          create: {
-            accountId: data.email,
-            providerId: "credential",
-            password: passwordHash,
-          },
-        },
       },
       select: {
         id: true,
@@ -64,6 +57,15 @@ export async function createUser(
         isActive: true,
         twoFactorEnabled: true,
         createdAt: true,
+      },
+    });
+
+    await tx.account.create({
+      data: {
+        userId: user.id,
+        accountId: user.id,
+        providerId: "credential",
+        password: passwordHash,
       },
     });
 

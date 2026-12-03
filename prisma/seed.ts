@@ -45,6 +45,11 @@ async function seedAdminUser() {
   const password = process.env.IMS_SEED_ADMIN_PASSWORD || "ChangeMeNow!2026";
   const name = process.env.IMS_SEED_ADMIN_NAME || "Super Admin IMS";
 
+  // Self-heal akun credential lama yang sempat memakai email sebagai accountId (Better Auth mewajibkan accountId = userId)
+  await prisma.$executeRawUnsafe(
+    `UPDATE "Account" SET "accountId" = "userId" WHERE "providerId" = 'credential' AND "accountId" <> "userId";`
+  );
+
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
     console.log(`[seed] Super Admin (${email}) already exists.`);
@@ -63,22 +68,26 @@ async function seedAdminUser() {
     parallelism: 1,
   });
 
-  const user = await prisma.user.create({
-    data: {
-      email,
-      name,
-      role: UserRole.SUPER_ADMIN,
-      department: "IT Infrastructure",
-      isActive: true,
-      emailVerified: true,
-      accounts: {
-        create: {
-          accountId: email,
-          providerId: "credential",
-          password: passwordHash,
-        },
+  const user = await prisma.$transaction(async (tx) => {
+    const created = await tx.user.create({
+      data: {
+        email,
+        name,
+        role: UserRole.SUPER_ADMIN,
+        department: "IT Infrastructure",
+        isActive: true,
+        emailVerified: true,
       },
-    },
+    });
+    await tx.account.create({
+      data: {
+        userId: created.id,
+        accountId: created.id,
+        providerId: "credential",
+        password: passwordHash,
+      },
+    });
+    return created;
   });
 
   console.log(`[seed] Created Super Admin: ${email}`);
