@@ -731,7 +731,7 @@ export function RunbooksClient({
                     <Paperclip className="h-3.5 w-3.5" /> Lampiran MinIO ({detail.attachments.length})
                   </h3>
                   {canWrite && (
-                    <label className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer">
+                    <label className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
                       <Upload className="h-3 w-3" />
                       {uploading ? "Uploading..." : "Upload"}
                       <input type="file" className="hidden" onChange={handleFileUpload} disabled={uploading} />

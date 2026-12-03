@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { formatDateId } from "@/lib/utils";
 import {
   Badge,
@@ -57,6 +58,52 @@ export interface LicenseRow {
   expiryDate: string | null;
   poNumber: string | null;
   asset: { id: string; assetTag: string; name: string } | null;
+}
+
+interface AssetDetail360 {
+  id: string;
+  assetTag: string;
+  name: string;
+  hostname: string | null;
+  category: string;
+  status: string;
+  environment: string;
+  vendor: string | null;
+  model: string | null;
+  serialNumber: string | null;
+  uStart: number | null;
+  uHeight: number | null;
+  warrantyExpiry: string | null;
+  eolDate: string | null;
+  picName: string | null;
+  site: { code: string; name: string } | null;
+  rack: { code: string; name: string } | null;
+  physicalServer: {
+    cpuCoresTotal: number | null;
+    ramTotalGb: number | null;
+    storageTotalGb: number | null;
+    hypervisorType: string | null;
+    mgmtInterface: string | null;
+  } | null;
+  hostedVms: Array<{
+    id: string;
+    name: string;
+    status: string;
+    vcpu: number;
+    ramGb: number;
+    ipAllocations: Array<{ id: string; ipAddress: string }>;
+  }>;
+  ipAllocations: Array<{
+    id: string;
+    ipAddress: string;
+    role: string;
+    interfaceName: string | null;
+    subnet: { id: string; cidr: string; name: string };
+  }>;
+  licenses: Array<{ id: string; name: string; vendor: string; expiryDate: string | null }>;
+  applicationHosts: Array<{
+    application: { id: string; code: string; name: string; criticality: string };
+  }>;
 }
 
 const INITIAL_ASSET_FORM = {
@@ -118,6 +165,10 @@ export function AssetsClient({
   const [assetModalOpen, setAssetModalOpen] = useState(false);
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
+  const [editingLicenseId, setEditingLicenseId] = useState<string | null>(null);
+  const [detailAsset, setDetailAsset] = useState<AssetDetail360 | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{
@@ -245,29 +296,67 @@ export function AssetsClient({
     }
   }
 
+  async function openAssetDetail360(id: string) {
+    setDetailOpen(true);
+    setDetailAsset(null);
+    setLoadingDetail(true);
+    try {
+      const res = await fetch(`/api/v1/assets/${id}`);
+      if (!res.ok) {
+        toast.error("Gagal memuat detail aset.");
+        setDetailOpen(false);
+        return;
+      }
+      const json = await res.json();
+      setDetailAsset(json.data);
+    } finally {
+      setLoadingDetail(false);
+    }
+  }
+
+  function openEditLicense(l: LicenseRow) {
+    setError(null);
+    setEditingLicenseId(l.id);
+    setLicForm({
+      name: l.name,
+      vendor: l.vendor,
+      licenseType: l.licenseType || "Subscription",
+      quantity: String(l.quantity),
+      assetId: l.asset?.id || "",
+      expiryDate: l.expiryDate ? l.expiryDate.slice(0, 10) : "",
+      poNumber: l.poNumber || "",
+    });
+    setLicenseModalOpen(true);
+  }
+
   async function submitLicense(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch("/api/v1/licenses", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...licForm,
-          quantity: Number(licForm.quantity),
-          assetId: licForm.assetId || null,
-          expiryDate: licForm.expiryDate || null,
-        }),
-      });
+      const isEdit = Boolean(editingLicenseId);
+      const res = await fetch(
+        isEdit ? `/api/v1/licenses/${editingLicenseId}` : "/api/v1/licenses",
+        {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...licForm,
+            quantity: Number(licForm.quantity),
+            assetId: licForm.assetId || null,
+            expiryDate: licForm.expiryDate || null,
+          }),
+        }
+      );
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error?.message || "Gagal menambah lisensi.");
+        setError(json.error?.message || (isEdit ? "Gagal memperbarui lisensi." : "Gagal menambah lisensi."));
         return;
       }
       setLicenseModalOpen(false);
+      setEditingLicenseId(null);
       setLicForm(INITIAL_LICENSE_FORM);
-      toast.success(`Lisensi "${licForm.name}" berhasil ditambahkan.`);
+      toast.success(isEdit ? `Lisensi "${licForm.name}" diperbarui.` : `Lisensi "${licForm.name}" berhasil ditambahkan.`);
       router.refresh();
     } finally {
       setSaving(false);
@@ -316,6 +405,7 @@ export function AssetsClient({
               variant="secondary"
               onClick={() => {
                 setError(null);
+                setEditingLicenseId(null);
                 setLicForm(INITIAL_LICENSE_FORM);
                 setLicenseModalOpen(true);
               }}
@@ -395,9 +485,15 @@ export function AssetsClient({
                   {filteredAssets.map((a) => (
                     <tr key={a.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                       <td className="px-4 py-3">
-                        <div className="font-mono-code font-semibold text-slate-900 dark:text-slate-100">{a.assetTag}</div>
-                        <div className="font-medium text-slate-800 dark:text-slate-200">{a.name}</div>
-                        <div className="text-[11px] text-slate-500">
+                        <button
+                          type="button"
+                          onClick={() => openAssetDetail360(a.id)}
+                          className={`text-left hover:underline cursor-pointer ${FOCUS_RING_CLASS} rounded`}
+                        >
+                          <div className="font-mono-code font-semibold text-slate-900 dark:text-slate-100">{a.assetTag}</div>
+                          <div className="font-medium text-slate-800 dark:text-slate-200">{a.name}</div>
+                        </button>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
                           {[a.vendor, a.model, a.serialNumber ? `SN: ${a.serialNumber}` : null]
                             .filter(Boolean)
                             .join(" • ") || "—"}
@@ -450,6 +546,15 @@ export function AssetsClient({
                       {canWrite && (
                         <td className="px-4 py-3 text-right">
                           <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openAssetDetail360(a.id)}
+                              className={`rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 ${FOCUS_RING_CLASS}`}
+                              title="Lihat Detail 360°"
+                              aria-label={`Lihat detail aset ${a.assetTag}`}
+                            >
+                              <Eye className="h-4 w-4" aria-hidden="true" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => openEditAsset(a)}
@@ -517,17 +622,28 @@ export function AssetsClient({
                     <td className="px-4 py-3 font-mono-code">{formatDateId(l.expiryDate)}</td>
                     {canWrite && (
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConfirmDelete({ type: "license", id: l.id, label: l.name })
-                          }
-                          className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
-                          title="Hapus Lisensi"
-                          aria-label={`Hapus lisensi ${l.name}`}
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditLicense(l)}
+                            className={`rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 ${FOCUS_RING_CLASS}`}
+                            title="Edit Lisensi"
+                            aria-label={`Edit lisensi ${l.name}`}
+                          >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDelete({ type: "license", id: l.id, label: l.name })
+                            }
+                            className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                            title="Hapus Lisensi"
+                            aria-label={`Hapus lisensi ${l.name}`}
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -660,8 +776,15 @@ export function AssetsClient({
         </form>
       </Modal>
 
-      {/* Modal Tambah Lisensi */}
-      <Modal open={licenseModalOpen} onClose={() => setLicenseModalOpen(false)} title="Tambah Lisensi Infrastruktur">
+      {/* Modal Tambah / Edit Lisensi */}
+      <Modal
+        open={licenseModalOpen}
+        onClose={() => {
+          setLicenseModalOpen(false);
+          setEditingLicenseId(null);
+        }}
+        title={editingLicenseId ? `Edit Lisensi — ${licForm.name}` : "Tambah Lisensi Infrastruktur"}
+      >
         <form onSubmit={submitLicense} className="space-y-3">
           <Field label="Nama Lisensi" required>
             <Input required value={licForm.name} onChange={(e) => setLicForm({ ...licForm, name: e.target.value })} placeholder="FortiGuard UTM Bundle 1Y" />
@@ -692,6 +815,120 @@ export function AssetsClient({
           </div>
         </form>
       </Modal>
+      {/* Modal Detail Aset 360° */}
+      <Modal
+        open={detailOpen}
+        onClose={() => setDetailOpen(false)}
+        title={detailAsset ? `${detailAsset.assetTag} — ${detailAsset.name}` : "Detail Aset 360°"}
+        description="Relasi lengkap CMDB: lokasi Rack, spesifikasi, IPAM, Hosted VMs, Lisensi, dan Aplikasi."
+        maxWidth="max-w-2xl"
+      >
+        {loadingDetail || !detailAsset ? (
+          <p className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+            Memuat relasi aset...
+          </p>
+        ) : (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone="neutral">{detailAsset.category.replaceAll("_", " ")}</Badge>
+              <StatusBadge status={detailAsset.status} />
+              <StatusBadge status={detailAsset.environment} />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/60">
+              <div><span className="text-slate-500 dark:text-slate-400">Hostname:</span> <strong className="font-mono-code text-slate-900 dark:text-slate-100">{detailAsset.hostname || "—"}</strong></div>
+              <div><span className="text-slate-500 dark:text-slate-400">Serial Number:</span> <strong className="font-mono-code text-slate-900 dark:text-slate-100">{detailAsset.serialNumber || "—"}</strong></div>
+              <div><span className="text-slate-500 dark:text-slate-400">Vendor / Model:</span> <strong className="text-slate-900 dark:text-slate-100">{[detailAsset.vendor, detailAsset.model].filter(Boolean).join(" ") || "—"}</strong></div>
+              <div><span className="text-slate-500 dark:text-slate-400">Lokasi / Rack:</span> <strong className="text-slate-900 dark:text-slate-100">{detailAsset.site?.code || "—"}{detailAsset.rack ? ` / ${detailAsset.rack.code}${detailAsset.uStart ? ` (U${detailAsset.uStart}, ${detailAsset.uHeight || 1}U)` : ""}` : ""}</strong></div>
+              <div><span className="text-slate-500 dark:text-slate-400">Garansi:</span> <strong className="text-slate-900 dark:text-slate-100">{formatDateId(detailAsset.warrantyExpiry)}</strong></div>
+              <div><span className="text-slate-500 dark:text-slate-400">EOL Date:</span> <strong className="text-slate-900 dark:text-slate-100">{formatDateId(detailAsset.eolDate)}</strong></div>
+            </div>
+
+            {detailAsset.physicalServer && (
+              <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+                <div className="mb-1.5 font-semibold text-slate-900 dark:text-slate-100">Physical Server Spec</div>
+                <div className="font-mono-code text-slate-700 dark:text-slate-300">
+                  {detailAsset.physicalServer.cpuCoresTotal ?? "—"} Cores • {detailAsset.physicalServer.ramTotalGb ?? "—"} GB RAM • {detailAsset.physicalServer.storageTotalGb ?? "—"} GB Storage
+                </div>
+                <div className="mt-1 text-slate-500 dark:text-slate-400">
+                  Hypervisor: {detailAsset.physicalServer.hypervisorType || "Baremetal"} • Mgmt: {detailAsset.physicalServer.mgmtInterface || "—"}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-lg border border-slate-200 p-3 space-y-1.5 dark:border-slate-800">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">IP Allocations ({detailAsset.ipAllocations.length})</div>
+                {detailAsset.ipAllocations.length === 0 ? (
+                  <p className="text-slate-500 dark:text-slate-400">Belum ada IP tertaut.</p>
+                ) : (
+                  detailAsset.ipAllocations.map((ip) => (
+                    <Link
+                      key={ip.id}
+                      href={`/ipam?subnetId=${encodeURIComponent(ip.subnet.id)}`}
+                      onClick={() => setDetailOpen(false)}
+                      className="flex items-center justify-between rounded px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <span className="font-mono-code font-medium text-sky-700 dark:text-sky-400">{ip.ipAddress}</span>
+                      <span className="text-slate-500 dark:text-slate-400">{ip.role}</span>
+                    </Link>
+                  ))
+                )}
+              </div>
+
+              <div className="rounded-lg border border-slate-200 p-3 space-y-1.5 dark:border-slate-800">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">Hosted VMs ({detailAsset.hostedVms.length})</div>
+                {detailAsset.hostedVms.length === 0 ? (
+                  <p className="text-slate-500 dark:text-slate-400">Tidak ada VM yang di-host.</p>
+                ) : (
+                  detailAsset.hostedVms.map((vm) => (
+                    <Link
+                      key={vm.id}
+                      href={`/vms?q=${encodeURIComponent(vm.name)}`}
+                      onClick={() => setDetailOpen(false)}
+                      className="flex items-center justify-between rounded px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <span className="font-medium text-sky-700 dark:text-sky-400">{vm.name}</span>
+                      <span className="font-mono-code text-slate-500 dark:text-slate-400">{vm.vcpu}v / {vm.ramGb}GB</span>
+                    </Link>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-lg border border-slate-200 p-3 space-y-1.5 dark:border-slate-800">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">Lisensi ({detailAsset.licenses.length})</div>
+                {detailAsset.licenses.length === 0 ? (
+                  <p className="text-slate-500 dark:text-slate-400">Belum ada lisensi tertaut.</p>
+                ) : (
+                  detailAsset.licenses.map((l) => (
+                    <div key={l.id} className="flex items-center justify-between">
+                      <span className="text-slate-800 dark:text-slate-200">{l.name}</span>
+                      <span className="font-mono-code text-slate-500 dark:text-slate-400">{formatDateId(l.expiryDate)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="rounded-lg border border-slate-200 p-3 space-y-1.5 dark:border-slate-800">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">Aplikasi ({detailAsset.applicationHosts.length})</div>
+                {detailAsset.applicationHosts.length === 0 ? (
+                  <p className="text-slate-500 dark:text-slate-400">Belum ada aplikasi tertaut.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {detailAsset.applicationHosts.map((ah) => (
+                      <Badge key={ah.application.id} tone="purple">
+                        {ah.application.code} — {ah.application.name}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       <ConfirmDialog
         open={Boolean(confirmDelete)}
         onClose={() => setConfirmDelete(null)}

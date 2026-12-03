@@ -112,7 +112,11 @@ export function IpamClient({
   );
   const [subnetDetail, setSubnetDetail] = useState<SubnetDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [confirmRelease, setConfirmRelease] = useState<{ id: string; ip: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{
+    type: "allocation" | "vlan" | "subnet";
+    id: string;
+    label: string;
+  } | null>(null);
   const [releasing, setReleasing] = useState(false);
 
   const [vlanModalOpen, setVlanModalOpen] = useState(false);
@@ -282,20 +286,34 @@ export function IpamClient({
     }
   }
 
-  async function executeReleaseIp() {
-    if (!confirmRelease) return;
+  async function executeDelete() {
+    if (!confirmDelete) return;
     setReleasing(true);
     try {
-      const res = await fetch(`/api/v1/ipam/allocations/${confirmRelease.id}`, {
-        method: "DELETE",
-      });
+      const url =
+        confirmDelete.type === "allocation"
+          ? `/api/v1/ipam/allocations/${confirmDelete.id}`
+          : confirmDelete.type === "vlan"
+            ? `/api/v1/ipam/vlans/${confirmDelete.id}`
+            : `/api/v1/ipam/subnets/${confirmDelete.id}`;
+      const res = await fetch(url, { method: "DELETE" });
       if (!res.ok) {
-        toast.error("Gagal melepaskan alokasi IP.");
+        const json = await res.json().catch(() => ({}));
+        toast.error(json.error?.message || `Gagal menghapus ${confirmDelete.type}.`);
         return;
       }
-      toast.success(`Alokasi IP ${confirmRelease.ip} berhasil dilepaskan.`);
-      setConfirmRelease(null);
-      await fetchSubnetDetail(selectedSubnetId);
+      toast.success(
+        confirmDelete.type === "allocation"
+          ? `Alokasi IP ${confirmDelete.label} berhasil dilepaskan.`
+          : `${confirmDelete.type === "vlan" ? "VLAN" : "Subnet"} ${confirmDelete.label} dihapus.`
+      );
+      if (confirmDelete.type === "subnet" && selectedSubnetId === confirmDelete.id) {
+        setSelectedSubnetId("");
+        setSubnetDetail(null);
+      } else if (confirmDelete.type === "allocation") {
+        await fetchSubnetDetail(selectedSubnetId);
+      }
+      setConfirmDelete(null);
       router.refresh();
     } finally {
       setReleasing(false);
@@ -399,6 +417,7 @@ export function IpamClient({
                   <th className="px-4 py-3 font-semibold">Site</th>
                   <th className="px-4 py-3 font-semibold">Subnet Terkait</th>
                   <th className="px-4 py-3 font-semibold">Deskripsi</th>
+                  {canWrite && <th className="px-4 py-3 text-right font-semibold">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -408,7 +427,26 @@ export function IpamClient({
                     <td className="px-4 py-3 font-medium text-slate-800 dark:text-slate-200">{v.name}</td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{v.site ? v.site.code : "Global"}</td>
                     <td className="px-4 py-3 font-mono-code">{v._count.subnets}</td>
-                    <td className="px-4 py-3 text-slate-500">{v.description || "—"}</td>
+                    <td className="px-4 py-3 text-slate-500 dark:text-slate-400">{v.description || "—"}</td>
+                    {canWrite && (
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDelete({
+                              type: "vlan",
+                              id: v.id,
+                              label: `VLAN ${v.vlanNumber} (${v.name})`,
+                            })
+                          }
+                          className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
+                          title="Hapus VLAN"
+                          aria-label={`Hapus VLAN ${v.vlanNumber}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -496,9 +534,26 @@ export function IpamClient({
                       </p>
                     </div>
                     {canWrite && (
-                      <Button size="sm" onClick={() => openAllocateModal("")}>
-                        <Plus className="h-3.5 w-3.5" /> Alokasikan IP
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setConfirmDelete({
+                              type: "subnet",
+                              id: subnetDetail.id,
+                              label: `${subnetDetail.cidr} (${subnetDetail.name})`,
+                            })
+                          }
+                          title="Hapus Subnet"
+                          aria-label={`Hapus subnet ${subnetDetail.cidr}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-red-600" aria-hidden="true" />
+                        </Button>
+                        <Button size="sm" onClick={() => openAllocateModal("")}>
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Alokasikan IP
+                        </Button>
+                      </div>
                     )}
                   </div>
 
@@ -604,7 +659,9 @@ export function IpamClient({
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => setConfirmRelease({ id: a.id, ip: a.ipAddress })}
+                                    onClick={() =>
+                                      setConfirmDelete({ type: "allocation", id: a.id, label: a.ipAddress })
+                                    }
                                     className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
                                     title="Lepaskan IP"
                                     aria-label={`Lepaskan alokasi IP ${a.ipAddress}`}
@@ -776,12 +833,24 @@ export function IpamClient({
         </form>
       </Modal>
       <ConfirmDialog
-        open={Boolean(confirmRelease)}
-        onClose={() => setConfirmRelease(null)}
-        onConfirm={executeReleaseIp}
-        title="Lepaskan Alokasi IP"
-        message={`Yakin ingin melepaskan alokasi IP ${confirmRelease?.ip ?? ""}?`}
-        confirmLabel="Lepaskan IP"
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={executeDelete}
+        title={
+          confirmDelete?.type === "allocation"
+            ? "Lepaskan Alokasi IP"
+            : confirmDelete?.type === "vlan"
+              ? "Hapus VLAN"
+              : "Hapus Subnet"
+        }
+        message={
+          confirmDelete?.type === "allocation"
+            ? `Yakin ingin melepaskan alokasi IP ${confirmDelete.label}?`
+            : confirmDelete?.type === "vlan"
+              ? `Hapus ${confirmDelete.label}? Pastikan tidak ada subnet terkait.`
+              : `Hapus subnet ${confirmDelete?.label ?? ""}? Pastikan tidak ada alokasi IP aktif di dalamnya.`
+        }
+        confirmLabel={confirmDelete?.type === "allocation" ? "Lepaskan IP" : "Hapus"}
         loading={releasing}
       />
     </div>

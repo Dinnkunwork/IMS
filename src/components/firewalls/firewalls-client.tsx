@@ -956,7 +956,7 @@ export function FirewallsClient({
                             </div>
                           )}
 
-                          <div className="max-h-64 overflow-auto rounded border border-slate-200 bg-white">
+                          <div className="max-h-64 overflow-auto rounded border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
                             <table className="w-full text-left text-[11px]">
                               <thead className="bg-slate-100 text-slate-600 dark:text-slate-400 sticky top-0">
                                 <tr>
@@ -1060,7 +1060,7 @@ export function FirewallsClient({
                               <td className="px-4 py-2.5 text-right">
                                 <a
                                   href={`/api/v1/firewalls/backups/${b.id}`}
-                                  className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                  className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                                 >
                                   <Download className="h-3.5 w-3.5" /> Unduh
                                 </a>

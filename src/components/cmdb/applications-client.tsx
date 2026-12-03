@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import {
@@ -63,6 +63,9 @@ export function ApplicationsClient({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const [search, setSearch] = useState("");
+  const [envFilter, setEnvFilter] = useState("");
+  const [critFilter, setCritFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAppId, setEditingAppId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
@@ -71,6 +74,22 @@ export function ApplicationsClient({
   const [error, setError] = useState<string | null>(null);
 
   const [form, setForm] = useState(INITIAL_APP_FORM);
+
+  const filteredApps = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return applications.filter((a) => {
+      if (envFilter && a.environment !== envFilter) return false;
+      if (critFilter && a.criticality !== critFilter) return false;
+      if (!q) return true;
+      return (
+        a.name.toLowerCase().includes(q) ||
+        a.code.toLowerCase().includes(q) ||
+        (a.techStack?.toLowerCase().includes(q) ?? false) ||
+        (a.url?.toLowerCase().includes(q) ?? false) ||
+        (a.technicalPic?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [applications, search, envFilter, critFilter]);
 
   function openCreateApp() {
     setError(null);
@@ -172,14 +191,47 @@ export function ApplicationsClient({
         )}
       </div>
 
-      {applications.length === 0 ? (
+      <div className="flex flex-wrap gap-3">
+        <div className="w-full sm:w-72">
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Cari aplikasi"
+            placeholder="Cari kode, nama, tech stack, URL, PIC..."
+          />
+        </div>
+        <div className="w-full sm:w-44">
+          <Select value={envFilter} onChange={(e) => setEnvFilter(e.target.value)} aria-label="Filter environment">
+            <option value="">Semua Env</option>
+            <option value="PRODUCTION">Production</option>
+            <option value="STAGING">Staging</option>
+            <option value="DEVELOPMENT">Development</option>
+            <option value="DR">DR</option>
+          </Select>
+        </div>
+        <div className="w-full sm:w-44">
+          <Select value={critFilter} onChange={(e) => setCritFilter(e.target.value)} aria-label="Filter kritikalitas">
+            <option value="">Semua Kritikalitas</option>
+            <option value="CRITICAL">Critical</option>
+            <option value="HIGH">High</option>
+            <option value="MEDIUM">Medium</option>
+            <option value="LOW">Low</option>
+          </Select>
+        </div>
+      </div>
+
+      {filteredApps.length === 0 ? (
         <EmptyState
-          title="Belum ada Aplikasi / Service"
-          description="Daftarkan aplikasi perusahaan agar dapat ditautkan ke VM, Firewall Rules, Kredensial, dan Runbook."
+          title={applications.length === 0 ? "Belum ada Aplikasi / Service" : "Tidak ada aplikasi cocok"}
+          description={
+            applications.length === 0
+              ? "Daftarkan aplikasi perusahaan agar dapat ditautkan ke VM, Firewall Rules, Kredensial, dan Runbook."
+              : "Ubah kata kunci atau filter environment/kritikalitas."
+          }
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {applications.map((app) => (
+          {filteredApps.map((app) => (
             <Card key={app.id} className="p-4 flex flex-col justify-between">
               <div>
                 <div className="flex items-start justify-between gap-2">

@@ -61,7 +61,7 @@ export default async function DashboardPage() {
   const kpiCards = [
     { label: "Physical Server", value: kpi.physicalServers, icon: Server, href: "/assets" },
     { label: "VM Server", value: kpi.totalVms, icon: Cpu, href: "/vms" },
-    { label: "Firewall & Network", value: kpi.firewalls + kpi.networkDevices, icon: Shield, href: "/assets" },
+    { label: "Firewall & Network", value: kpi.firewalls + kpi.networkDevices, icon: Shield, href: "/firewalls" },
     { label: "Total Aset Infra", value: kpi.totalAssets, icon: HardDrive, href: "/assets" },
     { label: "Aplikasi / Service", value: kpi.totalApplications, icon: AppWindow, href: "/applications" },
     { label: "Site / Rack", value: `${kpi.totalSites} / ${kpi.totalRacks}`, icon: Building2, href: "/sites" },

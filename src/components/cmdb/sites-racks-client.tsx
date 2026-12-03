@@ -160,9 +160,11 @@ export function SitesRacksClient({
   const [siteModalOpen, setSiteModalOpen] = useState(false);
   const [editingSiteId, setEditingSiteId] = useState<string | null>(null);
   const [rackModalOpen, setRackModalOpen] = useState(false);
-  const [confirmDeleteSite, setConfirmDeleteSite] = useState<{ id: string; name: string } | null>(
-    null
-  );
+  const [confirmDelete, setConfirmDelete] = useState<{
+    type: "site" | "rack";
+    id: string;
+    name: string;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -240,18 +242,27 @@ export function SitesRacksClient({
     }
   }
 
-  async function executeDeleteSite() {
-    if (!confirmDeleteSite) return;
+  async function executeDelete() {
+    if (!confirmDelete) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/v1/sites/${confirmDeleteSite.id}`, { method: "DELETE" });
+      const url =
+        confirmDelete.type === "site"
+          ? `/api/v1/sites/${confirmDelete.id}`
+          : `/api/v1/racks/${confirmDelete.id}`;
+      const res = await fetch(url, { method: "DELETE" });
       if (!res.ok) {
         const json = await res.json();
-        toast.error(json.error?.message || "Gagal menghapus site.");
+        toast.error(json.error?.message || `Gagal menghapus ${confirmDelete.type}.`);
         return;
       }
-      toast.success(`Site "${confirmDeleteSite.name}" berhasil dihapus.`);
-      setConfirmDeleteSite(null);
+      toast.success(
+        `${confirmDelete.type === "site" ? "Site" : "Rack"} "${confirmDelete.name}" berhasil dihapus.`
+      );
+      if (confirmDelete.type === "rack" && selectedRackId === confirmDelete.id) {
+        setSelectedRackId("");
+      }
+      setConfirmDelete(null);
       router.refresh();
     } finally {
       setDeleting(false);
@@ -337,7 +348,7 @@ export function SitesRacksClient({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteSite({ id: site.id, name: site.name })}
+                        onClick={() => setConfirmDelete({ type: "site", id: site.id, name: site.name })}
                         className={`rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${FOCUS_RING_CLASS}`}
                         title="Hapus Site"
                         aria-label={`Hapus site ${site.code} ${site.name}`}
@@ -382,13 +393,37 @@ export function SitesRacksClient({
                       : "border-slate-200 bg-white text-slate-900 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-slate-700"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-mono-code text-xs font-bold">
                       {r.site.code} / {r.code}
                     </span>
-                    <span className={`text-xs ${active ? "text-slate-300 dark:text-slate-600" : "text-slate-500 dark:text-slate-400"}`}>
-                      {r.totalUnits}U • {r.assets.length} perangkat
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs ${active ? "text-slate-300 dark:text-slate-600" : "text-slate-500 dark:text-slate-400"}`}>
+                        {r.totalUnits}U • {r.assets.length} perangkat
+                      </span>
+                      {canWrite && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDelete({ type: "rack", id: r.id, name: `${r.site.code}/${r.code}` });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setConfirmDelete({ type: "rack", id: r.id, name: `${r.site.code}/${r.code}` });
+                            }
+                          }}
+                          className="rounded p-1 hover:bg-red-500/20 hover:text-red-500"
+                          title="Hapus Rack"
+                          aria-label={`Hapus rack ${r.code}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="mt-0.5 text-sm font-semibold">{r.name}</div>
                   {r.locationRow && (
@@ -522,12 +557,16 @@ export function SitesRacksClient({
         </form>
       </Modal>
       <ConfirmDialog
-        open={Boolean(confirmDeleteSite)}
-        onClose={() => setConfirmDeleteSite(null)}
-        onConfirm={executeDeleteSite}
-        title="Hapus Site"
-        message={`Hapus Site "${confirmDeleteSite?.name ?? ""}"? Pastikan tidak ada Rack di dalamnya.`}
-        confirmLabel="Hapus Site"
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={executeDelete}
+        title={confirmDelete?.type === "site" ? "Hapus Site" : "Hapus Rack"}
+        message={
+          confirmDelete?.type === "site"
+            ? `Hapus Site "${confirmDelete.name}"? Pastikan tidak ada Rack di dalamnya.`
+            : `Hapus Rack "${confirmDelete?.name ?? ""}"? Pastikan tidak ada Aset terpasang di dalamnya.`
+        }
+        confirmLabel={confirmDelete?.type === "site" ? "Hapus Site" : "Hapus Rack"}
         loading={deleting}
       />
     </div>
