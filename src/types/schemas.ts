@@ -107,17 +107,30 @@ export const assetCreateSchema = z.object({
   picName: optionalString,
   department: optionalString,
   notes: optionalString,
+  parentAssetId: optionalString,
+  componentSpec: z.record(z.string(), z.unknown()).optional().nullable(),
+  labelRequirePassword: z.boolean().optional(),
+  labelPassword: z
+    .union([z.string().trim().min(4, "Password label minimal 4 karakter").max(64), z.literal(""), z.null()])
+    .optional(),
   physicalServer: physicalServerDetailSchema.optional().nullable(),
 });
 export const assetUpdateSchema = assetCreateSchema.partial();
 
-// --- Infra License ---
+// --- Infra License & Software ---
 export const licenseCreateSchema = z.object({
   name: z.string().trim().min(2).max(150),
   vendor: z.string().trim().min(2).max(120),
+  category: z
+    .enum(["SOFTWARE", "OS_LICENSE", "LICENSE", "SUBSCRIPTION", "HARDWARE_SUPPORT", "SSL_CERT"])
+    .default("LICENSE"),
+  version: optionalString,
   licenseType: optionalString,
   quantity: z.coerce.number().int().min(1).default(1),
+  seatsUsed: optionalPositiveInt,
   assetId: optionalString,
+  applicationId: optionalString,
+  credentialId: optionalString,
   purchaseDate: optionalDate,
   expiryDate: optionalDate,
   poNumber: optionalString,

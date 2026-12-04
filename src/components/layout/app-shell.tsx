@@ -17,6 +17,7 @@ import {
   Menu,
   Moon,
   Network,
+  QrCode,
   Search,
   Settings,
   Shield,
@@ -81,7 +82,8 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: "CMDB & Infrastruktur",
     items: [
       { href: "/sites", label: "Site & Rack Elevation", icon: Building2 },
-      { href: "/assets", label: "Aset & Lisensi", icon: HardDrive },
+      { href: "/assets", label: "Aset, Komponen & Lisensi", icon: HardDrive },
+      { href: "/scan", label: "Scan QR / Barcode", icon: QrCode },
       { href: "/vms", label: "VM Server", icon: Cpu },
       { href: "/applications", label: "Aplikasi & Service", icon: AppWindow },
       { href: "/ipam", label: "IPAM (VLAN & Subnet)", icon: Network },

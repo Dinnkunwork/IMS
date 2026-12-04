@@ -9,6 +9,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { recordAuditLog, type AuditActorContext } from "@/lib/audit";
+import { CATEGORY_LABELS, COMPONENT_CATEGORIES } from "@/lib/assets/tags";
 import { buildMultiSheetExcelBuffer } from "@/lib/reports/excel-builder";
 import { buildFormalPdfBuffer } from "@/lib/reports/pdf-builder";
 import {
@@ -634,6 +635,162 @@ async function buildReportData(
               ]
             : [],
         markdownContent: rb.contentMarkdown,
+      };
+    }
+
+    case ReportType.ASSET_COMPONENTS: {
+      const components = await prisma.asset.findMany({
+        where: {
+          deletedAt: null,
+          category: { in: [...COMPONENT_CATEGORIES] },
+          ...(input.siteId ? { siteId: input.siteId } : {}),
+          ...(input.status ? { status: input.status as AssetStatus } : {}),
+          ...(input.environment ? { environment: input.environment as EnvironmentType } : {}),
+        },
+        include: {
+          parentAsset: { select: { assetTag: true, name: true } },
+          site: { select: { code: true } },
+          rack: { select: { code: true } },
+        },
+        orderBy: [{ category: "asc" }, { assetTag: "asc" }],
+      });
+
+      const installed = components.filter((c) => Boolean(c.parentAsset));
+      const spare = components.filter((c) => !c.parentAsset);
+      const ramCount = components.filter((c) => c.category === AssetCategory.COMPONENT_RAM).length;
+      const storageCount = components.filter(
+        (c) => c.category === AssetCategory.COMPONENT_STORAGE
+      ).length;
+
+      const formatSpec = (spec: unknown): string => {
+        if (!spec || typeof spec !== "object") return "—";
+        const obj = spec as Record<string, unknown>;
+        return (
+          [obj.capacity, obj.specType, obj.speed, obj.interface, obj.formFactor]
+            .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+            .join(" • ") || "—"
+        );
+      };
+
+      return {
+        docNumber,
+        reportType: input.reportType,
+        title: "Laporan Inventaris Komponen Hardware & Spare Parts",
+        subtitle: "RAM, SSD/NVMe, HDD, NIC/SFP+, PSU, dan CPU (Terpasang & Stok Spare)",
+        generatedAt,
+        generatedBy,
+        filtersSummary,
+        branding,
+        kpis: [
+          { label: "Total Komponen", value: String(components.length) },
+          { label: "Terpasang di Device", value: String(installed.length) },
+          { label: "Spare / Stok", value: String(spare.length) },
+          { label: "RAM / Storage", value: `${ramCount} / ${storageCount}` },
+        ],
+        sections: [
+          {
+            title: "1. Komponen Terpasang pada Perangkat",
+            sheetName: "Komponen Terpasang",
+            columns: [
+              { header: "Asset Tag", widthPct: 14 },
+              { header: "Nama Komponen", widthPct: 18 },
+              { header: "Kategori", widthPct: 13 },
+              { header: "Spesifikasi", widthPct: 18 },
+              { header: "Serial Number", widthPct: 12 },
+              { header: "Terpasang di", widthPct: 15 },
+              { header: "Status", widthPct: 10 },
+            ],
+            rows: installed.map((c) => [
+              c.assetTag,
+              c.name,
+              CATEGORY_LABELS[c.category] ?? c.category,
+              formatSpec(c.componentSpec),
+              c.serialNumber || "—",
+              c.parentAsset ? `${c.parentAsset.assetTag} (${c.parentAsset.name})` : "—",
+              c.status,
+            ]),
+          },
+          {
+            title: "2. Komponen Spare / Stok Gudang",
+            sheetName: "Spare Parts",
+            columns: [
+              { header: "Asset Tag", widthPct: 14 },
+              { header: "Nama Komponen", widthPct: 20 },
+              { header: "Kategori", widthPct: 14 },
+              { header: "Spesifikasi", widthPct: 18 },
+              { header: "Serial Number", widthPct: 12 },
+              { header: "Site / Lokasi", widthPct: 12 },
+              { header: "Status", widthPct: 10 },
+            ],
+            rows: spare.map((c) => [
+              c.assetTag,
+              c.name,
+              CATEGORY_LABELS[c.category] ?? c.category,
+              formatSpec(c.componentSpec),
+              c.serialNumber || "—",
+              [c.site?.code, c.rack?.code].filter(Boolean).join("/") || "—",
+              c.status,
+            ]),
+          },
+        ],
+      };
+    }
+
+    case ReportType.SOFTWARE_LICENSES: {
+      const licenses = await prisma.infraLicense.findMany({
+        include: {
+          asset: { select: { assetTag: true, name: true } },
+        },
+        orderBy: [{ expiryDate: "asc" }, { name: "asc" }],
+      });
+
+      const now = new Date();
+      const soon = new Date(now.getTime() + 60 * 24 * 3600 * 1000);
+      const expiringSoon = licenses.filter(
+        (l) => l.expiryDate && l.expiryDate <= soon
+      ).length;
+      const totalSeats = licenses.reduce((s, l) => s + l.quantity, 0);
+      const totalUsed = licenses.reduce((s, l) => s + (l.seatsUsed ?? 0), 0);
+
+      return {
+        docNumber,
+        reportType: input.reportType,
+        title: "Laporan Inventaris Software & Lisensi Infrastruktur",
+        subtitle: "Rekapitulasi Lisensi OS, Hypervisor, Database, Security, dan Aplikasi",
+        generatedAt,
+        generatedBy,
+        filtersSummary,
+        branding,
+        kpis: [
+          { label: "Total Lisensi", value: String(licenses.length) },
+          { label: "Total Kursi / Qty", value: String(totalSeats) },
+          { label: "Kursi Terpakai", value: String(totalUsed) },
+          { label: "Expiry <= 60 Hari", value: String(expiringSoon) },
+        ],
+        sections: [
+          {
+            title: "1. Daftar Software & Lisensi Infrastruktur",
+            sheetName: "Software & Lisensi",
+            columns: [
+              { header: "Nama Software / Lisensi", widthPct: 22 },
+              { header: "Kategori", widthPct: 12 },
+              { header: "Versi", widthPct: 10 },
+              { header: "Vendor", widthPct: 14 },
+              { header: "Terpakai / Qty", widthPct: 12 },
+              { header: "Aset Terkait", widthPct: 18 },
+              { header: "Kadaluarsa", widthPct: 12 },
+            ],
+            rows: licenses.map((l) => [
+              l.name,
+              l.category || l.licenseType || "—",
+              l.version || "—",
+              l.vendor,
+              `${l.seatsUsed ?? 0} / ${l.quantity}`,
+              l.asset ? `${l.asset.assetTag} (${l.asset.name})` : "—",
+              formatDateId(l.expiryDate),
+            ]),
+          },
+        ],
       };
     }
   }

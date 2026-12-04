@@ -6,6 +6,12 @@ import { recordAuditLog } from "@/lib/audit";
 import { requirePermission } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import {
+  DEFAULT_ASSET_LABEL_SETTINGS,
+  hashLabelPassword,
+  type AssetLabelSettings,
+} from "@/lib/assets/label-auth";
+import { sanitizeTagPrefix } from "@/lib/assets/tags";
+import {
   DEFAULT_THRESHOLDS,
   type NotificationConfig,
 } from "@/lib/notifications/alert-evaluator";
@@ -61,13 +67,24 @@ const settingsUpdateSchema = z.object({
       smtpTo: z.string().max(400).default(""),
     })
     .optional(),
+  asset_label_settings: z
+    .object({
+      assetTagPrefix: z.string().trim().min(2).max(10),
+      requirePasswordByDefault: z.boolean().default(true),
+      globalLabelPassword: z.string().max(64).optional().default(""),
+    })
+    .optional(),
 });
 
 export async function GET(req: NextRequest) {
   try {
     await requirePermission("settings:read", req.headers);
     const rows = await prisma.systemSetting.findMany({
-      where: { key: { in: ["company_branding", "alert_thresholds", "notifications"] } },
+      where: {
+        key: {
+          in: ["company_branding", "alert_thresholds", "notifications", "asset_label_settings"],
+        },
+      },
     });
     const map = new Map(rows.map((r) => [r.key, r.value]));
 
@@ -89,10 +106,20 @@ export async function GET(req: NextRequest) {
           smtpTo: "",
         };
 
+    const rawLabel = map.get("asset_label_settings") as Partial<AssetLabelSettings> | undefined;
+    const safeLabel = {
+      assetTagPrefix: sanitizeTagPrefix(rawLabel?.assetTagPrefix),
+      requirePasswordByDefault:
+        rawLabel?.requirePasswordByDefault ?? DEFAULT_ASSET_LABEL_SETTINGS.requirePasswordByDefault,
+      globalLabelPassword: rawLabel?.globalLabelPasswordHash ? "••••••••" : "",
+      hasGlobalPassword: Boolean(rawLabel?.globalLabelPasswordHash),
+    };
+
     return jsonOk({
       company_branding: map.get("company_branding") ?? DEFAULT_BRANDING,
       alert_thresholds: map.get("alert_thresholds") ?? DEFAULT_THRESHOLDS,
       notifications: safeNotif,
+      asset_label_settings: safeLabel,
     });
   } catch (err) {
     return handleApiError(err);
@@ -158,6 +185,39 @@ export async function PATCH(req: NextRequest) {
           },
           update: {
             value: nextNotif as unknown as Prisma.InputJsonValue,
+            updatedById: ctx.user.id,
+          },
+        });
+      }
+
+      if (body.asset_label_settings) {
+        const existing = await tx.systemSetting.findUnique({
+          where: { key: "asset_label_settings" },
+        });
+        const existingHash =
+          (existing?.value as Partial<AssetLabelSettings> | undefined)?.globalLabelPasswordHash ||
+          null;
+        const rawPass = body.asset_label_settings.globalLabelPassword?.trim() || "";
+        const nextHash =
+          !rawPass || rawPass === "••••••••"
+            ? existingHash
+            : await hashLabelPassword(rawPass);
+
+        const nextLabelVal: AssetLabelSettings = {
+          assetTagPrefix: sanitizeTagPrefix(body.asset_label_settings.assetTagPrefix),
+          requirePasswordByDefault: body.asset_label_settings.requirePasswordByDefault,
+          globalLabelPasswordHash: nextHash,
+        };
+
+        await tx.systemSetting.upsert({
+          where: { key: "asset_label_settings" },
+          create: {
+            key: "asset_label_settings",
+            value: nextLabelVal as unknown as Prisma.InputJsonValue,
+            updatedById: ctx.user.id,
+          },
+          update: {
+            value: nextLabelVal as unknown as Prisma.InputJsonValue,
             updatedById: ctx.user.id,
           },
         });

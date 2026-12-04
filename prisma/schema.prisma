@@ -184,6 +184,13 @@ enum AssetCategory {
   UPS
   KVM
   LOAD_BALANCER
+  WORKSTATION
+  PERIPHERAL
+  COMPONENT_RAM
+  COMPONENT_STORAGE
+  COMPONENT_NIC_SFP
+  COMPONENT_PSU
+  COMPONENT_CPU
   OTHER
 }
 
@@ -222,10 +229,14 @@ model Asset {
   warrantyExpiry   DateTime?
   supportExpiry    DateTime?
   eolDate          DateTime?
-  picName          String?
-  department       String?
-  notes            String?
-  customAttributes Json?
+  picName                 String?
+  department              String?
+  notes                   String?
+  customAttributes        Json?
+  parentAssetId           String?
+  componentSpec           Json?
+  labelAccessPasswordHash String?
+  labelRequirePassword    Boolean         @default(true)
 
   deletedAt        DateTime?
   createdAt        DateTime        @default(now())
@@ -233,6 +244,8 @@ model Asset {
 
   site             Site?                 @relation(fields: [siteId], references: [id], onDelete: SetNull)
   rack             Rack?                 @relation(fields: [rackId], references: [id], onDelete: SetNull)
+  parentAsset      Asset?                @relation("AssetComponents", fields: [parentAssetId], references: [id], onDelete: SetNull)
+  components       Asset[]               @relation("AssetComponents")
   physicalServer   PhysicalServerDetail?
   firewall         FirewallDetail?
   hostedVms        VirtualMachine[]      @relation("HostServerVms")
@@ -244,6 +257,7 @@ model Asset {
 
   @@index([category, status, deletedAt])
   @@index([siteId, rackId])
+  @@index([parentAssetId])
   @@index([warrantyExpiry])
   @@index([eolDate])
 }
@@ -267,22 +281,28 @@ model PhysicalServerDetail {
 }
 
 model InfraLicense {
-  id           String    @id @default(cuid())
-  name         String
-  vendor       String
-  licenseType  String?
-  quantity     Int       @default(1)
-  assetId      String?
-  purchaseDate DateTime?
-  expiryDate   DateTime?
-  poNumber     String?
-  notes        String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id            String    @id @default(cuid())
+  name          String
+  vendor        String
+  category      String    @default("LICENSE")
+  version       String?
+  licenseType   String?
+  quantity      Int       @default(1)
+  seatsUsed     Int?
+  assetId       String?
+  applicationId String?
+  credentialId  String?
+  purchaseDate  DateTime?
+  expiryDate    DateTime?
+  poNumber      String?
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   asset Asset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
 
   @@index([expiryDate])
+  @@index([category])
 }
 
 // ============================================================
@@ -775,6 +795,8 @@ model RunbookLink {
 
 enum ReportType {
   ASSET_INVENTORY
+  ASSET_COMPONENTS
+  SOFTWARE_LICENSES
   SERVER_VM_CAPACITY
   IPAM_ALLOCATION
   FIREWALL_AUDIT

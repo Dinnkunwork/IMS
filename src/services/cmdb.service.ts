@@ -1,5 +1,7 @@
 import { AssetCategory, AssetStatus, Prisma, UserRole, VmStatus } from "@prisma/client";
 import type { z } from "zod";
+import { hashLabelPassword } from "@/lib/assets/label-auth";
+import { isComponentCategory } from "@/lib/assets/tags";
 import { hasPermission } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/db";
 import { recordAuditLog, type AuditActorContext } from "@/lib/audit";
@@ -36,8 +38,10 @@ export async function getDashboardSummary(viewer?: { userId: string; role: UserR
 
   const [
     assetCounts,
-    vmAgg,
-    hostAgg,
+    assetStatusCounts,
+    licenseCount,
+    credentialCount,
+    vmCount,
     siteCount,
     rackCount,
     appCount,
@@ -53,14 +57,15 @@ export async function getDashboardSummary(viewer?: { userId: string; role: UserR
       where: { deletedAt: null },
       _count: { _all: true },
     }),
-    prisma.virtualMachine.aggregate({
-      where: { deletedAt: null, status: { not: VmStatus.DECOMMISSIONED } },
+    prisma.asset.groupBy({
+      by: ["status"],
+      where: { deletedAt: null },
       _count: { _all: true },
-      _sum: { vcpu: true, ramGb: true, diskGb: true },
     }),
-    prisma.physicalServerDetail.aggregate({
-      where: { asset: { deletedAt: null, status: { not: AssetStatus.DECOMMISSIONED } } },
-      _sum: { cpuCoresTotal: true, ramTotalGb: true, storageTotalGb: true },
+    prisma.infraLicense.count(),
+    canReadVaultMeta ? prisma.credential.count({ where: { deletedAt: null } }) : Promise.resolve(0),
+    prisma.virtualMachine.count({
+      where: { deletedAt: null, status: { not: VmStatus.DECOMMISSIONED } },
     }),
     prisma.site.count(),
     prisma.rack.count(),
@@ -140,9 +145,21 @@ export async function getDashboardSummary(viewer?: { userId: string; role: UserR
 
   const byCategory: Record<string, number> = {};
   let totalAssets = 0;
+  let totalComponents = 0;
+  let totalPhysicalDevices = 0;
   for (const row of assetCounts) {
     byCategory[row.category] = row._count._all;
     totalAssets += row._count._all;
+    if (isComponentCategory(row.category)) {
+      totalComponents += row._count._all;
+    } else {
+      totalPhysicalDevices += row._count._all;
+    }
+  }
+
+  const byStatus: Record<string, number> = {};
+  for (const row of assetStatusCounts) {
+    byStatus[row.status] = row._count._all;
   }
 
   let totalUsableIps = 0;
@@ -175,6 +192,11 @@ export async function getDashboardSummary(viewer?: { userId: string; role: UserR
   return {
     kpi: {
       totalAssets,
+      totalPhysicalDevices,
+      totalComponents,
+      totalLicenses: licenseCount,
+      totalCredentials: credentialCount,
+      canReadVaultMeta,
       physicalServers: byCategory[AssetCategory.PHYSICAL_SERVER] || 0,
       firewalls: byCategory[AssetCategory.FIREWALL] || 0,
       networkDevices:
@@ -182,7 +204,15 @@ export async function getDashboardSummary(viewer?: { userId: string; role: UserR
         (byCategory[AssetCategory.ROUTER] || 0) +
         (byCategory[AssetCategory.ACCESS_POINT] || 0) +
         (byCategory[AssetCategory.LOAD_BALANCER] || 0),
-      totalVms: vmAgg._count._all,
+      storageAndUps:
+        (byCategory[AssetCategory.STORAGE] || 0) + (byCategory[AssetCategory.UPS] || 0),
+      ramModules: byCategory[AssetCategory.COMPONENT_RAM] || 0,
+      storageDrives: byCategory[AssetCategory.COMPONENT_STORAGE] || 0,
+      otherComponents:
+        (byCategory[AssetCategory.COMPONENT_NIC_SFP] || 0) +
+        (byCategory[AssetCategory.COMPONENT_PSU] || 0) +
+        (byCategory[AssetCategory.COMPONENT_CPU] || 0),
+      totalVms: vmCount,
       totalApplications: appCount,
       totalSites: siteCount,
       totalRacks: rackCount,
@@ -190,13 +220,14 @@ export async function getDashboardSummary(viewer?: { userId: string; role: UserR
       totalAllocatedIps,
       totalUsableIps,
     },
-    capacity: {
-      hostCores: hostAgg._sum.cpuCoresTotal || 0,
-      hostRamGb: hostAgg._sum.ramTotalGb || 0,
-      hostStorageGb: hostAgg._sum.storageTotalGb || 0,
-      vmVcpu: vmAgg._sum.vcpu || 0,
-      vmRamGb: vmAgg._sum.ramGb || 0,
-      vmDiskGb: vmAgg._sum.diskGb || 0,
+    assetDistribution: {
+      byStatus: {
+        ACTIVE: byStatus[AssetStatus.ACTIVE] || 0,
+        SPARE: byStatus[AssetStatus.SPARE] || 0,
+        MAINTENANCE: byStatus[AssetStatus.MAINTENANCE] || 0,
+        STAGING: byStatus[AssetStatus.STAGING] || 0,
+        DECOMMISSIONED: byStatus[AssetStatus.DECOMMISSIONED] || 0,
+      },
     },
     alerts: {
       expiringAssets,
@@ -573,12 +604,19 @@ export async function listAssets(filters: {
       include: {
         site: { select: { id: true, code: true, name: true } },
         rack: { select: { id: true, code: true, name: true } },
+        parentAsset: { select: { id: true, assetTag: true, name: true } },
         physicalServer: true,
         ipAllocations: {
           select: { id: true, ipAddress: true, role: true, interfaceName: true },
           orderBy: { ipNumeric: "asc" },
         },
-        _count: { select: { hostedVms: { where: { deletedAt: null } }, licenses: true } },
+        _count: {
+          select: {
+            hostedVms: { where: { deletedAt: null } },
+            licenses: true,
+            components: { where: { deletedAt: null } },
+          },
+        },
       },
       orderBy: [{ assetTag: "asc" }],
       skip: filters.skip ?? 0,
@@ -596,6 +634,22 @@ export async function getAssetById(id: string) {
     include: {
       site: true,
       rack: true,
+      parentAsset: { select: { id: true, assetTag: true, name: true, category: true } },
+      components: {
+        where: { deletedAt: null },
+        select: {
+          id: true,
+          assetTag: true,
+          name: true,
+          category: true,
+          status: true,
+          vendor: true,
+          model: true,
+          serialNumber: true,
+          componentSpec: true,
+        },
+        orderBy: [{ category: "asc" }, { assetTag: "asc" }],
+      },
       physicalServer: true,
       firewall: true,
       hostedVms: {
@@ -615,17 +669,31 @@ export async function getAssetById(id: string) {
           application: { select: { id: true, code: true, name: true, criticality: true } },
         },
       },
+      credentialLinks: {
+        where: { credential: { deletedAt: null } },
+        include: {
+          credential: {
+            select: { id: true, title: true, type: true, username: true, environment: true },
+          },
+        },
+      },
     },
   });
   if (!asset) throw new NotFoundError("Aset");
-  return asset;
+  const { labelAccessPasswordHash, ...safeAsset } = asset;
+  return {
+    ...safeAsset,
+    hasCustomLabelPassword: Boolean(labelAccessPasswordHash),
+  };
 }
 
 export async function createAsset(
   data: z.infer<typeof assetCreateSchema>,
   actor: AuditActorContext
 ) {
-  const { physicalServer, purchasePrice, ...rest } = data;
+  const { physicalServer, purchasePrice, labelPassword, componentSpec, ...rest } = data;
+  const labelAccessPasswordHash = labelPassword ? await hashLabelPassword(labelPassword) : null;
+
   return prisma.$transaction(async (tx) => {
     const dupTag = await tx.asset.findFirst({
       where: { assetTag: rest.assetTag, deletedAt: null },
@@ -648,6 +716,14 @@ export async function createAsset(
       }
     }
 
+    if (rest.parentAssetId) {
+      const parent = await tx.asset.findFirst({
+        where: { id: rest.parentAssetId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!parent) throw new NotFoundError("Parent Asset");
+    }
+
     const resolvedSiteId = await assertAssetRackValid(
       tx,
       rest.rackId,
@@ -661,6 +737,11 @@ export async function createAsset(
         ...rest,
         siteId: resolvedSiteId ?? rest.siteId,
         purchasePrice: purchasePrice != null ? new Prisma.Decimal(purchasePrice) : null,
+        componentSpec:
+          componentSpec !== undefined
+            ? (componentSpec as Prisma.InputJsonValue)
+            : undefined,
+        ...(labelAccessPasswordHash ? { labelAccessPasswordHash } : {}),
         ...(rest.category === AssetCategory.PHYSICAL_SERVER && physicalServer
           ? { physicalServer: { create: physicalServer } }
           : {}),
@@ -689,10 +770,24 @@ export async function updateAsset(
   data: z.infer<typeof assetUpdateSchema>,
   actor: AuditActorContext
 ) {
-  const { physicalServer, purchasePrice, ...rest } = data;
+  const { physicalServer, purchasePrice, labelPassword, componentSpec, ...rest } = data;
+  const labelAccessPasswordHash =
+    labelPassword && labelPassword.length >= 4 ? await hashLabelPassword(labelPassword) : undefined;
+
   return prisma.$transaction(async (tx) => {
     const existing = await tx.asset.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundError("Aset");
+
+    if (rest.parentAssetId) {
+      if (rest.parentAssetId === id) {
+        throw new ValidationError("Aset tidak dapat menjadi parent bagi dirinya sendiri.");
+      }
+      const parent = await tx.asset.findFirst({
+        where: { id: rest.parentAssetId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!parent) throw new NotFoundError("Parent Asset");
+    }
 
     const targetSiteId = rest.siteId !== undefined ? rest.siteId : existing.siteId;
     const targetRackId = rest.rackId !== undefined ? rest.rackId : existing.rackId;
@@ -720,6 +815,15 @@ export async function updateAsset(
             : purchasePrice === null
               ? null
               : new Prisma.Decimal(purchasePrice),
+        ...(componentSpec !== undefined
+          ? {
+              componentSpec:
+                componentSpec === null
+                  ? Prisma.JsonNull
+                  : (componentSpec as Prisma.InputJsonValue),
+            }
+          : {}),
+        ...(labelAccessPasswordHash ? { labelAccessPasswordHash } : {}),
         ...(physicalServer
           ? {
               physicalServer: {

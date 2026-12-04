@@ -11,7 +11,7 @@ CREATE TYPE "EnvironmentType" AS ENUM ('PRODUCTION', 'STAGING', 'DEVELOPMENT', '
 CREATE TYPE "SiteType" AS ENUM ('ON_PREMISE_DC', 'SERVER_ROOM', 'COLOCATION', 'BRANCH_OFFICE', 'CLOUD_REGION');
 
 -- CreateEnum
-CREATE TYPE "AssetCategory" AS ENUM ('PHYSICAL_SERVER', 'FIREWALL', 'SWITCH', 'ROUTER', 'ACCESS_POINT', 'STORAGE', 'UPS', 'KVM', 'LOAD_BALANCER', 'OTHER');
+CREATE TYPE "AssetCategory" AS ENUM ('PHYSICAL_SERVER', 'FIREWALL', 'SWITCH', 'ROUTER', 'ACCESS_POINT', 'STORAGE', 'UPS', 'KVM', 'LOAD_BALANCER', 'WORKSTATION', 'PERIPHERAL', 'COMPONENT_RAM', 'COMPONENT_STORAGE', 'COMPONENT_NIC_SFP', 'COMPONENT_PSU', 'COMPONENT_CPU', 'OTHER');
 
 -- CreateEnum
 CREATE TYPE "AssetStatus" AS ENUM ('ACTIVE', 'STAGING', 'MAINTENANCE', 'SPARE', 'DECOMMISSIONED');
@@ -47,7 +47,7 @@ CREATE TYPE "RunbookStatus" AS ENUM ('DRAFT', 'PUBLISHED', 'NEEDS_REVIEW', 'ARCH
 CREATE TYPE "RunbookCategory" AS ENUM ('DEPLOYMENT', 'INCIDENT_TROUBLESHOOTING', 'BACKUP_RESTORE', 'DISASTER_RECOVERY', 'MAINTENANCE_SOP', 'ARCHITECTURE_DOC', 'OTHER');
 
 -- CreateEnum
-CREATE TYPE "ReportType" AS ENUM ('ASSET_INVENTORY', 'SERVER_VM_CAPACITY', 'IPAM_ALLOCATION', 'FIREWALL_AUDIT', 'EXPIRY_COMPLIANCE', 'RUNBOOK_EXPORT');
+CREATE TYPE "ReportType" AS ENUM ('ASSET_INVENTORY', 'ASSET_COMPONENTS', 'SOFTWARE_LICENSES', 'SERVER_VM_CAPACITY', 'IPAM_ALLOCATION', 'FIREWALL_AUDIT', 'EXPIRY_COMPLIANCE', 'RUNBOOK_EXPORT');
 
 -- CreateEnum
 CREATE TYPE "ReportFormat" AS ENUM ('PDF', 'XLSX');
@@ -202,6 +202,10 @@ CREATE TABLE "Asset" (
     "department" TEXT,
     "notes" TEXT,
     "customAttributes" JSONB,
+    "parentAssetId" TEXT,
+    "componentSpec" JSONB,
+    "labelAccessPasswordHash" TEXT,
+    "labelRequirePassword" BOOLEAN NOT NULL DEFAULT true,
     "deletedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -233,9 +237,14 @@ CREATE TABLE "InfraLicense" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "vendor" TEXT NOT NULL,
+    "category" TEXT NOT NULL DEFAULT 'LICENSE',
+    "version" TEXT,
     "licenseType" TEXT,
     "quantity" INTEGER NOT NULL DEFAULT 1,
+    "seatsUsed" INTEGER,
     "assetId" TEXT,
+    "applicationId" TEXT,
+    "credentialId" TEXT,
     "purchaseDate" TIMESTAMP(3),
     "expiryDate" TIMESTAMP(3),
     "poNumber" TEXT,
@@ -650,6 +659,9 @@ CREATE INDEX "Asset_category_status_deletedAt_idx" ON "Asset"("category", "statu
 CREATE INDEX "Asset_siteId_rackId_idx" ON "Asset"("siteId", "rackId");
 
 -- CreateIndex
+CREATE INDEX "Asset_parentAssetId_idx" ON "Asset"("parentAssetId");
+
+-- CreateIndex
 CREATE INDEX "Asset_warrantyExpiry_idx" ON "Asset"("warrantyExpiry");
 
 -- CreateIndex
@@ -660,6 +672,9 @@ CREATE UNIQUE INDEX "PhysicalServerDetail_assetId_key" ON "PhysicalServerDetail"
 
 -- CreateIndex
 CREATE INDEX "InfraLicense_expiryDate_idx" ON "InfraLicense"("expiryDate");
+
+-- CreateIndex
+CREATE INDEX "InfraLicense_category_idx" ON "InfraLicense"("category");
 
 -- CreateIndex
 CREATE INDEX "VirtualMachine_hostAssetId_deletedAt_idx" ON "VirtualMachine"("hostAssetId", "deletedAt");
@@ -828,6 +843,9 @@ ALTER TABLE "Asset" ADD CONSTRAINT "Asset_siteId_fkey" FOREIGN KEY ("siteId") RE
 
 -- AddForeignKey
 ALTER TABLE "Asset" ADD CONSTRAINT "Asset_rackId_fkey" FOREIGN KEY ("rackId") REFERENCES "Rack"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Asset" ADD CONSTRAINT "Asset_parentAssetId_fkey" FOREIGN KEY ("parentAssetId") REFERENCES "Asset"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "PhysicalServerDetail" ADD CONSTRAINT "PhysicalServerDetail_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset"("id") ON DELETE CASCADE ON UPDATE CASCADE;

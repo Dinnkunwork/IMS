@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Bell, Building2, Play, Save, Send } from "lucide-react";
+import { Bell, Building2, Play, QrCode, Save, Send } from "lucide-react";
 import { Button, Card, Field, Input, Select } from "@/components/ui/primitives";
 
 export function SystemSettingsPanel() {
@@ -31,6 +31,12 @@ export function SystemSettingsPanel() {
     smtpPass: "",
     smtpFrom: "",
     smtpTo: "",
+  });
+
+  const [labelCfg, setLabelCfg] = useState({
+    assetTagPrefix: "AST",
+    requirePasswordByDefault: true,
+    globalLabelPassword: "",
   });
 
   useEffect(() => {
@@ -67,6 +73,14 @@ export function SystemSettingsPanel() {
             smtpTo: n.smtpTo || "",
           });
         }
+        const l = json.data.asset_label_settings;
+        if (l) {
+          setLabelCfg({
+            assetTagPrefix: l.assetTagPrefix || "AST",
+            requirePasswordByDefault: l.requirePasswordByDefault ?? true,
+            globalLabelPassword: l.globalLabelPassword || "",
+          });
+        }
       } finally {
         setLoading(false);
       }
@@ -96,6 +110,11 @@ export function SystemSettingsPanel() {
           notifications: {
             ...notif,
             smtpPort: Number(notif.smtpPort) || 587,
+          },
+          asset_label_settings: {
+            assetTagPrefix: labelCfg.assetTagPrefix,
+            requirePasswordByDefault: labelCfg.requirePasswordByDefault,
+            globalLabelPassword: labelCfg.globalLabelPassword,
           },
         }),
       });
@@ -168,6 +187,65 @@ export function SystemSettingsPanel() {
             <Input value={branding.approvedBy} onChange={(e) => setBranding({ ...branding, approvedBy: e.target.value })} />
           </Field>
         </div>
+      </Card>
+
+      <Card className="p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <QrCode className="h-4 w-4 text-slate-700 dark:text-slate-300" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Pengaturan Asset Tag &amp; Label QR / Barcode
+          </h2>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <Field label="Prefix Custom Asset Tag (2–10 huruf/angka)">
+            <Input
+              value={labelCfg.assetTagPrefix}
+              onChange={(e) =>
+                setLabelCfg({
+                  ...labelCfg,
+                  assetTagPrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10),
+                })
+              }
+              placeholder="PPU"
+              className="font-mono-code"
+            />
+          </Field>
+          <Field label="Global Password Akses Label (Scan QR / Barcode)">
+            <Input
+              type="password"
+              value={labelCfg.globalLabelPassword}
+              onChange={(e) => setLabelCfg({ ...labelCfg, globalLabelPassword: e.target.value })}
+              placeholder="Min 4 karakter (di-hash Argon2id)"
+            />
+          </Field>
+          <div className="flex items-end pb-1.5">
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={labelCfg.requirePasswordByDefault}
+                onChange={(e) =>
+                  setLabelCfg({ ...labelCfg, requirePasswordByDefault: e.target.checked })
+                }
+              />
+              Wajibkan password saat scan label baru
+            </label>
+          </div>
+        </div>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Contoh hasil auto-generate:{" "}
+          <span className="font-mono-code font-semibold">
+            {labelCfg.assetTagPrefix || "AST"}-SRV-{new Date().getFullYear()}-0001
+          </span>
+          ,{" "}
+          <span className="font-mono-code font-semibold">
+            {labelCfg.assetTagPrefix || "AST"}-RAM-{new Date().getFullYear()}-0001
+          </span>
+          ,{" "}
+          <span className="font-mono-code font-semibold">
+            {labelCfg.assetTagPrefix || "AST"}-SSD-{new Date().getFullYear()}-0001
+          </span>
+          . Password label juga dapat di-override per aset.
+        </p>
       </Card>
 
       <Card className="p-5 space-y-4">
